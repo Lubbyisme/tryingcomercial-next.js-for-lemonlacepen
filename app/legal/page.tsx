@@ -44,7 +44,8 @@ export default function LegalPage() {
               [Postcode, City] · [Country]
             </p>
             <p>
-              VAT ID: [EU VAT number] · Contact: hello@lemonlacepen.com ·
+              VAT ID: [EU VAT number] · Contact:{" "}
+              <a href="mailto:info@lemonlacepen.com">info@lemonlacepen.com</a> ·
               Responsible for content: [Name]
             </p>
           </section>
@@ -82,8 +83,8 @@ export default function LegalPage() {
             <p>
               We collect the email address you give us for Studio Notes, and the
               details required to fulfil an order. We do not sell data. You can
-              ask for a copy, a correction or a deletion at any time by writing to
-              hello@lemonlacepen.com.
+              ask for a copy, a correction or a deletion at any time by writing to{" "}
+              <a href="mailto:info@lemonlacepen.com">info@lemonlacepen.com</a>.
             </p>
             <p>
               Newsletter data is held by our email provider under a data

@@ -44,6 +44,12 @@ export default function SiteFooter() {
               Fabric-trimmed stationery and small daily objects, made in small
               batches for the writing ritual.
             </p>
+            <a
+              href="mailto:info@lemonlacepen.com"
+              className="site-footer__contact"
+            >
+              info@lemonlacepen.com
+            </a>
           </div>
 
           <div>

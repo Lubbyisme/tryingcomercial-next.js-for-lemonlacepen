@@ -68,7 +68,7 @@ export default function CheckoutSuccessPage() {
               We could not confirm this payment.
             </h1>
             <p className="lede" style={{ margin: "0 auto 26px" }}>
-              Nothing has been charged twice. Write to hello@lemonlacepen.com with
+              Nothing has been charged twice. Write to info@lemonlacepen.com with
               your order reference and we will sort it out the same day.
             </p>
             <Link href="/checkout" className="btn">
