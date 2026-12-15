@@ -146,15 +146,28 @@ export const CAMPAIGN: Campaign = {
 
 ---
 
-## 7. 部署上线（Vercel）
+## 7. 部署上线（Cloudflare Workers）
+
+项目已接好 OpenNext 适配器，配置文件：`open-next.config.ts`、`wrangler.jsonc`。
+**构建交给 Cloudflare 的 Linux 环境完成**，本地 Windows 不需要跑（OpenNext 在 Windows 上会崩溃，属已知问题）。
 
 1. 代码推到 GitHub（本仓库）
-2. vercel.com → Add New → Project → 选择本仓库 → 自动识别 Next.js → Deploy
-3. 环境变量：Project → Settings → Environment Variables，填入第 5 节的四个变量
-4. 绑定域名：Settings → Domains → 添加域名 → 按提示配置 DNS
-5. 以后每次 `git push`，网站自动更新
+2. 打开 dash.cloudflare.com → 左侧 **Workers & Pages** → **Create** → **Workers** → **Connect to Git**
+3. 授权 GitHub，选择本仓库
+4. 填写构建配置：
+   - Build command：`npx opennextjs-cloudflare build`
+   - Deploy command：`npx opennextjs-cloudflare deploy`
+   - Node 版本：20 或以上
+5. 保存并部署，拿到 `lemonlacepen.<你的子域>.workers.dev` 地址
+6. 环境变量：Worker → Settings → Variables and Secrets，逐条添加第 5 节的四个变量
+7. 绑定域名：Worker → Settings → Domains & Routes → Add custom domain
+8. 以后每次 `git push`，自动重新构建发布
 
-Vercel 免费版条款限定非商业用途，正式卖货建议升级 Pro。
+**域名 DNS 注意**：域名若托管在 Cloudflare，绑自定义域名时把提示的记录设为 **DNS only**（关掉橙色云朵），否则证书签发会一直卡住。
+
+Cloudflare 免费额度允许商业用途，这点优于 Vercel 的 Hobby 条款。
+
+本地预览仍用 `npm run dev`。若想本地验证 Worker 运行时，需要 WSL 或 macOS/Linux 环境。
 
 ---
 
@@ -174,10 +187,13 @@ Vercel 免费版条款限定非商业用途，正式卖货建议升级 Pro。
 ## 9. 常见问题
 
 **改完没生效？**
-开发模式下会自动刷新；生产环境需要 `npm run build` 后重启，或 push 到 GitHub 等 Vercel 自动部署。
+开发模式下会自动刷新；生产环境需要 push 到 GitHub，等 Cloudflare 自动构建（约 1–2 分钟）。
 
 **构建卡在字体下载报 ECONNRESET？**
-构建时会从 Google Fonts 拉取 Cormorant / Jost。网络受限时会重试，Vercel 上一般正常；本地频繁失败可改为自托管字体。
+构建时会从 Google Fonts 拉取 Cormorant / Jost。Cloudflare 的构建环境网络正常，本地频繁失败可改为自托管字体。
+
+**本地 `npm run deploy` 报错或崩溃？**
+OpenNext 在 Windows 上不稳定（`0xC0000409`）。请用 Cloudflare 的 Git 构建，或改用 WSL。
 
 **商品链接 404？**
 `slug` 改了但旧链接还在被引用；或商品被删。想保留链接就把 `status` 改成 `upcoming` 而不是删除。

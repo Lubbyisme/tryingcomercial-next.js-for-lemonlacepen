@@ -1228,6 +1228,46 @@ input {
   margin-top: 20px;
 }
 
+/* 品牌图底纹遮罩（/shop 标题区）
+   换画稿：把 public/textures/ 下的文件替换掉，或改下面 url() 的路径 */
+.page-hero--pattern {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+
+.page-hero__mask {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  /* 第一层：左侧奶油渐隐，保证标题与正文干净；第二层：你的蕾丝纹样 */
+  background-image: linear-gradient(
+      to right,
+      var(--cream) 0%,
+      rgba(252, 247, 242, 0.82) 30%,
+      rgba(252, 247, 242, 0) 58%
+    ),
+    url("/textures/brand-tile.png");
+  background-repeat: no-repeat, repeat;
+  background-position: center, left top;
+  background-size: 100% 100%, 320px auto; /* 纹理单块宽度：数字越小纹越密 */
+  mix-blend-mode: multiply; /* 画稿的浅色底会自然融进奶油色 */
+  opacity: 0.16; /* 浓淡：0.1 隐约 / 0.3 明显 */
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    #000 0%,
+    #000 58%,
+    transparent 97%
+  );
+  mask-image: linear-gradient(to bottom, #000 0%, #000 58%, transparent 97%);
+}
+
+.page-hero--pattern .page-hero__grid {
+  position: relative;
+  z-index: 1;
+}
+
 /* 品牌名拆解 */
 .name {
   display: grid;
@@ -2695,6 +2735,13 @@ select.field {
   .checkout__summary {
     position: static;
     order: -1;
+  }
+}
+
+@media (max-width: 760px) {
+  .page-hero__mask {
+    background-size: 100% 100%, 180px auto;
+    opacity: 0.18;
   }
 }
 

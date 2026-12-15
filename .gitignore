@@ -2,6 +2,10 @@ node_modules
 .next
 out
 .env*
+!.env.example
 .DS_Store
+.open-next
+.wrangler
+.dev.vars*
 *.tsbuildinfo
 next-env.d.ts

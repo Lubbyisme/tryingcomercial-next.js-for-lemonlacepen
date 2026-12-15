@@ -15,7 +15,8 @@ const FEATURED = PRODUCTS.filter((product) => product.featured);
 export default function ShopPage() {
   return (
     <>
-      <section className="page-hero">
+      <section className="page-hero page-hero--pattern">
+        <div className="page-hero__mask" aria-hidden="true" />
         <div className="container page-hero__grid">
           <div>
             <p className="eyebrow">The shop</p>
