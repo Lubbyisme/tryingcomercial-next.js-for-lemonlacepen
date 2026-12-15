@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import Reveal from "@/components/Reveal";
 import ProductCard from "@/components/ProductCard";
 import StickyBuyBar from "@/components/StickyBuyBar";
+import AddToBag from "@/components/cart/AddToBag";
 import {
   PRODUCTS,
   STATUS_LABEL,
@@ -84,9 +85,15 @@ export default async function ProductPage({ params }: Props) {
                   Buy now — {product.price % 1 === 0 ? `€${product.price}` : `€${product.price.toFixed(2)}`}
                 </a>
               ) : (
-                <Link href="/#notes" className="btn btn--solid">
-                  Join Studio Notes
-                </Link>
+                <AddToBag
+                  item={{
+                    slug: product.slug,
+                    category: product.category,
+                    name: product.name,
+                    price: product.price,
+                    art: product.art,
+                  }}
+                />
               )}
               <Link href="/legal#care" className="link-underline">
                 Care & delivery
@@ -156,8 +163,14 @@ export default async function ProductPage({ params }: Props) {
       )}
 
       <StickyBuyBar
-        name={product.name}
-        price={
+        item={{
+          slug: product.slug,
+          category: product.category,
+          name: product.name,
+          price: product.price,
+          art: product.art,
+        }}
+        priceLabel={
           product.price % 1 === 0
             ? `€${product.price}`
             : `€${product.price.toFixed(2)}`

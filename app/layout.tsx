@@ -5,6 +5,8 @@ import SiteHeader from "@/components/SiteHeader";
 import SiteFooter from "@/components/SiteFooter";
 import CookieNote from "@/components/CookieNote";
 import AnnouncementBar from "@/components/AnnouncementBar";
+import { CartProvider } from "@/components/cart/CartProvider";
+import CartDrawer from "@/components/cart/CartDrawer";
 import { CAMPAIGN } from "@/lib/campaign";
 
 const display = Cormorant_Garamond({
@@ -54,14 +56,17 @@ export default function RootLayout({
   return (
     <html lang="en" data-theme={CAMPAIGN.enabled ? CAMPAIGN.theme : "none"}>
       <body className={`${display.variable} ${sans.variable}`}>
-        <noscript>
-          <style>{`.reveal{opacity:1 !important;transform:none !important}`}</style>
-        </noscript>
-        <AnnouncementBar />
-        <SiteHeader />
-        <main>{children}</main>
-        <SiteFooter />
-        <CookieNote />
+        <CartProvider>
+          <noscript>
+            <style>{`.reveal{opacity:1 !important;transform:none !important}`}</style>
+          </noscript>
+          <AnnouncementBar />
+          <SiteHeader />
+          <main>{children}</main>
+          <SiteFooter />
+          <CookieNote />
+          <CartDrawer />
+        </CartProvider>
       </body>
     </html>
   );

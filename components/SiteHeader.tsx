@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import CartButton from "@/components/cart/CartButton";
 
 const NAV = [
   { href: "/shop", label: "Shop" },
@@ -63,6 +64,7 @@ export default function SiteHeader() {
             <Link href="/#notes" className="btn btn--sm">
               First access
             </Link>
+            <CartButton />
             <button
               type="button"
               className="burger"
