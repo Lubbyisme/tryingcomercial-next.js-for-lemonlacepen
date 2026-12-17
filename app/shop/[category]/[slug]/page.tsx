@@ -15,12 +15,11 @@ import {
 
 type Props = { params: Promise<{ category: string; slug: string }> };
 
-export function generateStaticParams() {
-  return PRODUCTS.map((product) => ({
-    category: product.category,
-    slug: product.slug,
-  }));
-}
+/**
+ * 商品详情按请求渲染，确保价格、库存等改动立即生效。
+ * 页面很轻（数据全部来自本地 catalog），边缘 60 秒缓存由 middleware 控制。
+ */
+export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { category, slug } = await params;
