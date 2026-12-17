@@ -213,8 +213,8 @@ export async function POST(request: Request) {
               currency_code: "USD",
               value: total.toFixed(2),
               breakdown: {
-                item_total: { currency_code: "EUR", value: subtotal.toFixed(2) },
-                shipping: { currency_code: "EUR", value: shipping.toFixed(2) },
+                item_total: { currency_code: "USD", value: subtotal.toFixed(2) },
+                shipping: { currency_code: "USD", value: shipping.toFixed(2) },
               },
             },
             items: lines.map((line) => ({
