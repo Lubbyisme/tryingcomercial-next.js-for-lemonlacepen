@@ -21,7 +21,8 @@ export default function CheckoutPage() {
     address: "",
     postal: "",
     city: "",
-    country: "PL",
+    state: "",
+    country: "US",
     consent: false,
   });
 
@@ -142,29 +143,38 @@ export default function CheckoutPage() {
                 <input
                   className="field"
                   required
-                  placeholder="Postal code"
-                  value={form.postal}
-                  onChange={(e) => update("postal", e.target.value)}
-                />
-                <input
-                  className="field"
-                  required
                   placeholder="City"
                   value={form.city}
                   onChange={(e) => update("city", e.target.value)}
                 />
+                <input
+                  className="field"
+                  required={["US", "CA", "AU"].includes(form.country)}
+                  placeholder="State / Region"
+                  value={form.state}
+                  onChange={(e) => update("state", e.target.value)}
+                />
               </div>
-              <select
-                className="field"
-                value={form.country}
-                onChange={(e) => update("country", e.target.value)}
-              >
-                {SHIPPING_COUNTRIES.map((country) => (
-                  <option key={country.code} value={country.code}>
-                    {country.name}
-                  </option>
-                ))}
-              </select>
+              <div className="field-row">
+                <input
+                  className="field"
+                  required
+                  placeholder="ZIP / Postal code"
+                  value={form.postal}
+                  onChange={(e) => update("postal", e.target.value)}
+                />
+                <select
+                  className="field"
+                  value={form.country}
+                  onChange={(e) => update("country", e.target.value)}
+                >
+                  {SHIPPING_COUNTRIES.map((country) => (
+                    <option key={country.code} value={country.code}>
+                      {country.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </fieldset>
 
             <label className="consent">
@@ -194,8 +204,8 @@ export default function CheckoutPage() {
             {message && <p className="checkout__message">{message}</p>}
 
             <p className="checkout__fine">
-              Prices include VAT. Shipping {shipping === 0 ? "included" : formatPrice(shipping)} ·
-              Delivery from the European Union.
+              Shipping {shipping === 0 ? "included" : formatPrice(shipping)} ·
+              Dispatched from our studio within two working days.
             </p>
           </form>
 

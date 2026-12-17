@@ -23,6 +23,7 @@ type Customer = {
   address?: string;
   postal?: string;
   city?: string;
+  state?: string;
   country?: string;
 };
 
@@ -94,39 +95,73 @@ export async function POST(request: Request) {
   // 先落库，确保即使支付未接入也能看到完整的结账线索
   const orderRef = makeOrderRef();
   if (db) {
+    const columns =
+      "(id, email, first_name, last_name, address, postal, city, state, country, items, subtotal, shipping, total, currency, status)";
+    const values =
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'USD', 'pending')";
+    const bindAll = (statement: ReturnType<typeof db.prepare>) =>
+      statement.bind(
+        orderRef,
+        email,
+        (customer.firstName ?? "").slice(0, 80),
+        (customer.lastName ?? "").slice(0, 80),
+        (customer.address ?? "").slice(0, 200),
+        (customer.postal ?? "").slice(0, 20),
+        (customer.city ?? "").slice(0, 80),
+        (customer.state ?? "").slice(0, 40),
+        (customer.country ?? "").slice(0, 2).toUpperCase(),
+        JSON.stringify(
+          lines.map((line) => ({
+            slug: line.product.slug,
+            category: line.product.category,
+            name: line.product.name,
+            price: line.product.price,
+            qty: line.qty,
+          }))
+        ),
+        subtotal,
+        shipping,
+        total
+      );
+
     try {
-      await db
-        .prepare(
-          `INSERT INTO orders
-            (id, email, first_name, last_name, address, postal, city, country,
-             items, subtotal, shipping, total, currency, status)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'EUR', 'pending')`
-        )
-        .bind(
-          orderRef,
-          email,
-          (customer.firstName ?? "").slice(0, 80),
-          (customer.lastName ?? "").slice(0, 80),
-          (customer.address ?? "").slice(0, 200),
-          (customer.postal ?? "").slice(0, 20),
-          (customer.city ?? "").slice(0, 80),
-          (customer.country ?? "").slice(0, 2).toUpperCase(),
-          JSON.stringify(
-            lines.map((line) => ({
-              slug: line.product.slug,
-              category: line.product.category,
-              name: line.product.name,
-              price: line.product.price,
-              qty: line.qty,
-            }))
-          ),
-          subtotal,
-          shipping,
-          total
-        )
-        .run();
+      await bindAll(db.prepare(`INSERT INTO orders ${columns} ${values}`)).run();
     } catch {
-      // 订单记录失败不阻断收款流程
+      // 兼容尚未添加 state 列的旧表结构
+      try {
+        await db
+          .prepare(
+            `INSERT INTO orders
+              (id, email, first_name, last_name, address, postal, city, country,
+               items, subtotal, shipping, total, currency, status)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'USD', 'pending')`
+          )
+          .bind(
+            orderRef,
+            email,
+            (customer.firstName ?? "").slice(0, 80),
+            (customer.lastName ?? "").slice(0, 80),
+            (customer.address ?? "").slice(0, 200),
+            (customer.postal ?? "").slice(0, 20),
+            (customer.city ?? "").slice(0, 80),
+            (customer.country ?? "").slice(0, 2).toUpperCase(),
+            JSON.stringify(
+              lines.map((line) => ({
+                slug: line.product.slug,
+                category: line.product.category,
+                name: line.product.name,
+                price: line.product.price,
+                qty: line.qty,
+              }))
+            ),
+            subtotal,
+            shipping,
+            total
+          )
+          .run();
+      } catch {
+        // 订单记录失败不阻断收款流程
+      }
     }
   }
 
@@ -175,7 +210,7 @@ export async function POST(request: Request) {
             reference_id: orderRef,
             description: `Lemonlacepen — ${lines.length} line(s)`,
             amount: {
-              currency_code: "EUR",
+              currency_code: "USD",
               value: total.toFixed(2),
               breakdown: {
                 item_total: { currency_code: "EUR", value: subtotal.toFixed(2) },
@@ -186,7 +221,7 @@ export async function POST(request: Request) {
               name: line.product.name.slice(0, 127),
               quantity: String(line.qty),
               unit_amount: {
-                currency_code: "EUR",
+                currency_code: "USD",
                 value: line.product.price.toFixed(2),
               },
               category: "PHYSICAL_GOODS",

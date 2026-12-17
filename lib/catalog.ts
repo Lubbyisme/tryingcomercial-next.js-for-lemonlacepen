@@ -422,7 +422,7 @@ export const productBySlug = (category: string, slug: string) =>
   PRODUCTS.find((product) => product.category === category && product.slug === slug);
 
 export const formatPrice = (price: number) =>
-  `€${Number.isInteger(price) ? price : price.toFixed(2)}`;
+  `$${Number.isInteger(price) ? price : price.toFixed(2)}`;
 
 export const STATUS_LABEL: Record<ProductStatus, string> = {
   preorder: "Pre-order",

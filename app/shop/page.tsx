@@ -7,7 +7,7 @@ import { CATEGORIES, PRODUCTS, productsByCategory } from "@/lib/catalog";
 export const metadata: Metadata = {
   title: "Shop",
   description:
-    "Journals, inserts, decor, accessories and sealed mystery boxes — small-batch stationery made in the European Union. Prices in EUR, VAT included.",
+    "Journals, inserts, decor, accessories and sealed mystery boxes — small-batch stationery. Prices in USD.",
 };
 
 const FEATURED = PRODUCTS.filter((product) => product.featured);
@@ -28,8 +28,8 @@ export default function ShopPage() {
           </div>
           <p className="lede">
             Covers, pages, decoration, hardware — and one box where we choose for
-            you. Released in small runs, one category at a time, priced in euro
-            with VAT included.
+            you. Released in small runs, one category at a time, priced in US
+            dollars.
           </p>
         </div>
       </section>

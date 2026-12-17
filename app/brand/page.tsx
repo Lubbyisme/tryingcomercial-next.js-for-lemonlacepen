@@ -5,7 +5,7 @@ import Reveal from "@/components/Reveal";
 export const metadata: Metadata = {
   title: "The house",
   description:
-    "Lemonlacepen is a small European atelier making fabric-trimmed stationery in pink, lace and cream paper. Read the story behind the name.",
+    "Lemonlacepen is a small atelier making fabric-trimmed stationery in pink, lace and cream paper. Read the story behind the name.",
 };
 
 const NAME = [
@@ -39,8 +39,8 @@ const VALUES = [
   },
   {
     title: "Made in the EU",
-    lead: "Fabric, printing and finishing inside the European Union.",
-    text: "We can visit every workshop, answer to European consumer law, and keep the delivery times that make a small brand feel reliable.",
+    lead: "Fabric, printing and finishing in small runs.",
+    text: "We follow every step from fabric to finishing, and keep the dispatch windows that make a small brand feel reliable.",
   },
   {
     title: "No plastic",
@@ -84,7 +84,7 @@ export default function BrandPage() {
             </h1>
           </div>
           <p className="lede">
-            Lemonlacepen is a small European atelier making fabric-trimmed
+            Lemonlacepen is a small atelier making fabric-trimmed
             stationery and the objects that keep it company — in pink, lace and
             cream paper, for women who treat a writing habit as part of how they
             live rather than a task they owe someone.

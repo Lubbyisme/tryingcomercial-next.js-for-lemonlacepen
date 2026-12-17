@@ -60,7 +60,7 @@ export default function SiteHeader() {
           </nav>
 
           <div className="site-header__meta">
-            <span className="site-header__locale">EN · EUR</span>
+            <span className="site-header__locale">EN · USD</span>
             <Link href="/#notes" className="btn btn--sm">
               First access
             </Link>
@@ -101,7 +101,7 @@ export default function SiteHeader() {
           ))}
           <Link href="/lookbook">Visual World</Link>
         </nav>
-        <div className="mobile-menu__foot">EN · EUR — First collection in preparation</div>
+        <div className="mobile-menu__foot">EN · USD — First collection in preparation</div>
       </div>
     </>
   );

@@ -107,7 +107,7 @@ export default async function CategoryPage({ params }: Props) {
           <Reveal>
             <div className="cat-foot">
               <p className="body-sm" style={{ maxWidth: "40ch" }}>
-                Prices include VAT. Shipping rates and delivery windows are
+                Shipping rates and delivery windows are
                 published on the{" "}
                 <Link href="/legal#shipping" style={{ textDecoration: "underline" }}>
                   client care page

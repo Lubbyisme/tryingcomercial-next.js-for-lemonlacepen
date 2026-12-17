@@ -8,7 +8,7 @@ const MARQUEE = [
   "Cream 100 gsm paper",
   "Ribbon & pearl button",
   "Small batch",
-  "Made in the European Union",
+  "Made to order",
 ];
 
 const MATERIALS = [
@@ -78,7 +78,7 @@ export default function HomePage() {
       <section className="hero">
         <div className="container hero__grid">
           <div className="hero__copy">
-            <p className="eyebrow">Small-batch atelier · European Union</p>
+            <p className="eyebrow">Small-batch atelier · Made to order</p>
             <h1 className="h1 hero__title">
               Lace,
               <br />
@@ -125,7 +125,7 @@ export default function HomePage() {
               />
               <text>
                 <textPath href="#seal-path" startOffset="0">
-                  Small batch · Lace-trimmed · Made in Europe ·
+                  Small batch · Lace-trimmed · Made to order ·
                 </textPath>
               </text>
               <text x="100" y="113" textAnchor="middle" className="seal-mono">

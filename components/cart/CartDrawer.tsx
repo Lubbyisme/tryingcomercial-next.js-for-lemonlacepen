@@ -104,7 +104,7 @@ export default function CartDrawer() {
                 <span>{formatPrice(subtotal)}</span>
               </div>
               <p className="drawer__note">
-                Shipping and taxes calculated at checkout. Prices include VAT.
+                Shipping calculated at checkout.
               </p>
 
               <Link

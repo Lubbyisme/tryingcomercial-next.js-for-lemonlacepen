@@ -31,19 +31,19 @@ export const metadata: Metadata = {
     template: "%s — Lemonlacepen",
   },
   description:
-    "Small-batch, fabric-trimmed stationery and daily objects in peony pink, cotton lace and cream paper. Made in Europe for women who plan their days like they style their outfits.",
+    "Small-batch, fabric-trimmed stationery and daily objects in peony pink, cotton lace and cream paper. For women who plan their days like they style their outfits.",
   keywords: [
     "lace stationery",
     "pink journal",
     "fabric notebook cover",
-    "bullet journal Europe",
+    "bullet journal aesthetic",
     "kawaii stationery",
     "small batch stationery",
   ],
   openGraph: {
     title: "Lemonlacepen",
     description:
-      "Lace, held to paper. Small-batch fabric-trimmed stationery made in Europe.",
+      "Lace, held to paper. Small-batch fabric-trimmed stationery.",
     type: "website",
     locale: "en_EU",
     siteName: "Lemonlacepen",

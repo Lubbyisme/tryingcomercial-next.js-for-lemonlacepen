@@ -103,7 +103,7 @@ export default async function ProductPage({ params }: Props) {
             {product.checkoutUrl ? (
               <p className="pdp__note">
                 Secure checkout · you will be redirected to our payment provider.
-                Prices include VAT.
+                Sales tax is calculated at checkout.
               </p>
             ) : (
               <p className="pdp__note">
@@ -122,7 +122,7 @@ export default async function ProductPage({ params }: Props) {
                 ))}
                 <tr>
                   <th scope="row">Price</th>
-                  <td>EUR, VAT included</td>
+                  <td>USD</td>
                 </tr>
               </tbody>
             </table>

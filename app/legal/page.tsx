@@ -21,8 +21,8 @@ export default function LegalPage() {
             </h1>
           </div>
           <p className="lede">
-            Everything a European customer is entitled to read before spending
-            money with a small brand — kept short enough to actually be read.
+            Everything a customer is entitled to read before spending money with
+            a small brand — kept short enough to actually be read.
           </p>
         </div>
       </section>
@@ -31,10 +31,10 @@ export default function LegalPage() {
         <div className="container">
           <div className="legal">
             <p className="notice">
-            Placeholder text. Replace the company name, registered address, VAT
+            Placeholder text. Replace the company name, registered address, tax
             number and returns address with your own before the shop opens — an
-            imprint and a 14-day withdrawal notice are mandatory for B2C sales in
-            the EU.
+            imprint, a returns address and a withdrawal notice are required for
+            B2C sales in the EU.
           </p>
 
           <section id="imprint">
@@ -44,7 +44,7 @@ export default function LegalPage() {
               [Postcode, City] · [Country]
             </p>
             <p>
-              VAT ID: [EU VAT number] · Contact:{" "}
+              Tax ID: [Tax number] · Contact:{" "}
               <a href="mailto:info@lemonlacepen.com">info@lemonlacepen.com</a> ·
               Responsible for content: [Name]
             </p>
@@ -53,9 +53,11 @@ export default function LegalPage() {
           <section id="shipping">
             <h2>Shipping & returns</h2>
             <p>
-              Orders ship from within the European Union. Delivery estimates,
-              carriers and rates will be published here once the first collection
-              is released; nothing is charged before an order is confirmed.
+              Orders are dispatched from our studio through our logistics partner.
+              Delivery estimates, carriers and rates are shown at checkout;
+              nothing is charged before an order is confirmed. Import duties or
+              sales tax may apply depending on your country and are shown or
+              collected at checkout where possible.
             </p>
             <p>
               You may withdraw from a purchase within 14 days of receiving it.
@@ -100,9 +102,10 @@ export default function LegalPage() {
           <section id="terms">
             <h2>Terms</h2>
             <p>
-              Prices are shown in euro and include VAT where applicable. Shipping
-              costs, if any, are shown before payment. Statutory warranty rights
-              under EU law apply in addition to anything written here.
+              Prices are shown in US dollars. Sales tax is calculated at checkout
+              where applicable. Shipping costs, if any, are shown before payment.
+              Statutory warranty rights under EU law apply in addition to anything
+              written here.
             </p>
           </section>
 
@@ -124,8 +127,9 @@ export default function LegalPage() {
               release is in preparation; Studio Notes gets access first.
             </p>
             <p>
-              <strong>Do you ship outside the EU?</strong> Initially no — duty and
-              VAT handling would slow the parcels down. We will revisit it.
+              <strong>Where do you ship?</strong> We ship to the United States,
+              Canada, the United Kingdom, Australia, New Zealand and the European
+              Union. Delivery times and rates are shown at checkout.
             </p>
             <p>
               <strong>Can I request a custom cover?</strong> Small batches come

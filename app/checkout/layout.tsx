@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 
 export const metadata: Metadata = {
   title: "Checkout",
-  description: "Complete your Lemonlacepen order. Prices in EUR, VAT included.",
+  description: "Complete your Lemonlacepen order.",
   robots: { index: false },
 };
 
