@@ -14,9 +14,16 @@ type OrderRow = {
   id: string;
   email: string;
   total: number;
+  currency: string;
   status: string;
   created_at: string;
 };
+
+/** 按订单自身币种显示金额，避免新旧订单混淆 */
+function money(amount: number, currency: string) {
+  const symbol = currency === "EUR" ? "€" : currency === "USD" ? "$" : `${currency} `;
+  return symbol + Number(amount).toFixed(2);
+}
 
 type ReturnRow = {
   id: number;
@@ -401,7 +408,7 @@ export default function AdminPage() {
                 <tr key={row.id} style={{ borderBottom: "1px solid rgba(99,43,61,0.1)" }}>
                   <td style={{ padding: "8px 6px" }}>{row.id}</td>
                   <td style={{ padding: "8px 6px" }}>{row.email}</td>
-                  <td style={{ padding: "8px 6px" }}>${Number(row.total).toFixed(2)}</td>
+                  <td style={{ padding: "8px 6px" }}>{money(row.total, row.currency)}</td>
                   <td style={{ padding: "8px 6px" }}>{row.status}</td>
                   <td style={{ padding: "8px 6px" }}>{row.created_at}</td>
                 </tr>

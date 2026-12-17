@@ -16,7 +16,7 @@ export async function GET() {
   const stock = await loadStock(db);
   const orders = await db
     .prepare(
-      "SELECT id, email, total, status, created_at FROM orders ORDER BY created_at DESC LIMIT 30"
+      "SELECT id, email, total, currency, status, created_at FROM orders ORDER BY created_at DESC LIMIT 30"
     )
     .all();
   const returns = await db
