@@ -365,7 +365,7 @@ export default function AdminPage() {
                 <th style={{ padding: "8px 6px" }}>SKU</th>
                 <th style={{ padding: "8px 6px" }}>Qty</th>
                 <th style={{ padding: "8px 6px" }}>Condition</th>
-                <th style={{ padding: "8px 6px" }}>When</th>
+                <th style={{ padding: "8px 6px" }}>When (Beijing)</th>
               </tr>
             </thead>
             <tbody>
@@ -400,7 +400,7 @@ export default function AdminPage() {
                 <th style={{ padding: "8px 6px" }}>Email</th>
                 <th style={{ padding: "8px 6px" }}>Total</th>
                 <th style={{ padding: "8px 6px" }}>Status</th>
-                <th style={{ padding: "8px 6px" }}>When</th>
+                <th style={{ padding: "8px 6px" }}>When (Beijing)</th>
               </tr>
             </thead>
             <tbody>

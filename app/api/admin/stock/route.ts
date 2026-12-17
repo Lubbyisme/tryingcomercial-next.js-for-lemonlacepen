@@ -16,12 +16,12 @@ export async function GET() {
   const stock = await loadStock(db);
   const orders = await db
     .prepare(
-      "SELECT id, email, total, currency, status, created_at FROM orders ORDER BY created_at DESC LIMIT 30"
+      "SELECT id, email, total, currency, status, datetime(created_at, '+8 hours') AS created_at FROM orders ORDER BY created_at DESC LIMIT 30"
     )
     .all();
   const returns = await db
     .prepare(
-      "SELECT id, order_id, sku, qty, condition, restocked, created_at FROM returns ORDER BY created_at DESC LIMIT 30"
+      "SELECT id, order_id, sku, qty, condition, restocked, datetime(created_at, '+8 hours') AS created_at FROM returns ORDER BY created_at DESC LIMIT 30"
     )
     .all();
 
