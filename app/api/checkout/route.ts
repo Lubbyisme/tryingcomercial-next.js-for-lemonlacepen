@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { PRODUCTS } from "@/lib/catalog";
 import { FREE_SHIPPING_THRESHOLD, SHIPPING_FLAT } from "@/lib/shop";
 import { availabilityFor, getDb, skuOf } from "@/lib/inventory";
+import { allowRequest, clientIp } from "@/lib/rate-limit";
 
 /**
  * 创建支付订单。
@@ -34,6 +35,13 @@ function makeOrderRef() {
 }
 
 export async function POST(request: Request) {
+  const db = getDb();
+
+  // 同一 IP 10 分钟内最多 6 次建单，防止脚本循环调用耗尽 D1 配额
+  if (!(await allowRequest(db, `checkout:${clientIp(request)}`))) {
+    return NextResponse.json({ error: "too_many_requests" }, { status: 429 });
+  }
+
   let payload: { items?: IncomingItem[]; customer?: Customer } = {};
   try {
     payload = await request.json();
@@ -67,8 +75,6 @@ export async function POST(request: Request) {
   );
   const shipping = subtotal >= FREE_SHIPPING_THRESHOLD ? 0 : SHIPPING_FLAT;
   const total = subtotal + shipping;
-
-  const db = getDb();
 
   // 库存校验：可售 = 在库 − 15 分钟内未付款订单占用
   if (db) {
