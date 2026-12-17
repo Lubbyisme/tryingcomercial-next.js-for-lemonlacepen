@@ -1050,6 +1050,14 @@ input {
   color: var(--rose-ink);
 }
 
+.notes__message {
+  flex-basis: 100%;
+  margin-top: 4px;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: #8f2f45;
+}
+
 /* ---------- 16. 页脚 ---------- */
 .site-footer {
   position: relative;

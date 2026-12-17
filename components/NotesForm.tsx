@@ -2,19 +2,51 @@
 
 import { useState, type FormEvent } from "react";
 
-/** 订阅表单：当前为前端演示状态，接入邮件服务时替换 onSubmit 即可 */
+/** 订阅表单：邮箱写入 Cloudflare D1，用来验证需求 */
 export default function NotesForm() {
   const [email, setEmail] = useState("");
-  const [done, setDone] = useState(false);
+  const [state, setState] = useState<"idle" | "sending" | "done" | "error">("idle");
+  const [message, setMessage] = useState("");
 
-  const onSubmit = (event: FormEvent<HTMLFormElement>) => {
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!email.trim()) return;
-    setDone(true);
-    setEmail("");
-  };
+    const value = email.trim();
+    if (!value) return;
 
-  if (done) {
+    setState("sending");
+    setMessage("");
+
+    try {
+      const response = await fetch("/api/subscribe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: value,
+          source: window.location.pathname,
+        }),
+      });
+
+      if (response.ok) {
+        setState("done");
+        setEmail("");
+        return;
+      }
+
+      if (response.status === 503) {
+        setMessage(
+          "The list opens shortly. Write to info@lemonlacepen.com and we will add you by hand."
+        );
+      } else {
+        setMessage("Please check the address and try again.");
+      }
+      setState("error");
+    } catch {
+      setMessage("Network error. Please try again.");
+      setState("error");
+    }
+  }
+
+  if (state === "done") {
     return (
       <p className="notes__done" role="status">
         You are on the list. The first note arrives before the first stitch.
@@ -41,9 +73,14 @@ export default function NotesForm() {
         value={email}
         onChange={(event) => setEmail(event.target.value)}
       />
-      <button type="submit" className="btn btn--solid">
-        Join
+      <button type="submit" className="btn btn--solid" disabled={state === "sending"}>
+        {state === "sending" ? "Joining…" : "Join"}
       </button>
+      {message && (
+        <p className="notes__message" role="alert">
+          {message}
+        </p>
+      )}
     </form>
   );
 }

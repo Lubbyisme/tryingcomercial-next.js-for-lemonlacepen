@@ -10,5 +10,13 @@
   },
   "observability": {
     "enabled": true
-  }
+  },
+  // Studio Notes 订阅邮箱存储（Cloudflare D1）
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "lemonlacepen-subscribers",
+      "database_id": "9b893ebb-3703-4cca-a6de-fd6b8564ef9a"
+    }
+  ]
 }
