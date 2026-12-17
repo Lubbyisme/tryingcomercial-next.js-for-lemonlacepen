@@ -1,37 +1,55 @@
 import { NextResponse } from "next/server";
-import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { getDb, skuOf } from "@/lib/inventory";
 
-/** PayPal 付款成功后回调，把订单标记为已收款 */
+/** PayPal 付款成功后回调，把订单标记为已收款并扣减库存 */
 const PAYPAL_BASE =
   process.env.PAYPAL_ENV === "live"
     ? "https://api-m.paypal.com"
     : "https://api-m.sandbox.paypal.com";
 
-type D1Like = {
-  prepare: (sql: string) => {
-    bind: (...values: unknown[]) => { run: () => Promise<unknown> };
-  };
-};
-
-function getDb(): D1Like | undefined {
-  try {
-    const { env } = getCloudflareContext();
-    return (env as Record<string, unknown>).DB as D1Like | undefined;
-  } catch {
-    return undefined;
-  }
-}
+type OrderItem = { category?: string; slug?: string; qty?: number };
 
 async function markPaid(orderId: string) {
   const db = getDb();
   if (!db) return;
+
   try {
-    await db
-      .prepare(
-        "UPDATE orders SET status = 'paid', paid_at = datetime('now') WHERE paypal_order_id = ?"
-      )
+    const row = await db
+      .prepare("SELECT id, items, status FROM orders WHERE paypal_order_id = ?")
       .bind(orderId)
-      .run();
+      .first<{ id: string; items: string | null; status: string }>();
+
+    // 找不到订单或已标记过，直接返回，避免重复扣减
+    if (!row || row.status === "paid") return;
+
+    const statements = [
+      db
+        .prepare(
+          "UPDATE orders SET status = 'paid', paid_at = datetime('now') WHERE id = ? AND status <> 'paid'"
+        )
+        .bind(row.id),
+    ];
+
+    let items: OrderItem[] = [];
+    try {
+      items = JSON.parse(row.items ?? "[]") as OrderItem[];
+    } catch {
+      items = [];
+    }
+
+    for (const item of items) {
+      if (!item.category || !item.slug) continue;
+      const qty = Math.max(1, Math.floor(Number(item.qty) || 1));
+      statements.push(
+        db
+          .prepare(
+            "UPDATE inventory SET on_hand = MAX(0, on_hand - ?), updated_at = datetime('now') WHERE sku = ?"
+          )
+          .bind(qty, skuOf(item.category, item.slug))
+      );
+    }
+
+    await db.batch(statements);
   } catch {
     // 标记失败不影响向用户确认支付结果
   }

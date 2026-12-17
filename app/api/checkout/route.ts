@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { PRODUCTS } from "@/lib/catalog";
 import { FREE_SHIPPING_THRESHOLD, SHIPPING_FLAT } from "@/lib/shop";
+import { availabilityFor, getDb, skuOf } from "@/lib/inventory";
 
 /**
  * 创建支付订单。
@@ -25,21 +25,6 @@ type Customer = {
   city?: string;
   country?: string;
 };
-
-type D1Like = {
-  prepare: (sql: string) => {
-    bind: (...values: unknown[]) => { run: () => Promise<unknown> };
-  };
-};
-
-function getDb(): D1Like | undefined {
-  try {
-    const { env } = getCloudflareContext();
-    return (env as Record<string, unknown>).DB as D1Like | undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 function makeOrderRef() {
   const date = new Date().toISOString().slice(0, 10).replace(/-/g, "");
@@ -82,9 +67,32 @@ export async function POST(request: Request) {
   const shipping = subtotal >= FREE_SHIPPING_THRESHOLD ? 0 : SHIPPING_FLAT;
   const total = subtotal + shipping;
 
+  const db = getDb();
+
+  // 库存校验：可售 = 在库 − 15 分钟内未付款订单占用
+  if (db) {
+    try {
+      const skus = lines.map((line) =>
+        skuOf(line.product.category, line.product.slug)
+      );
+      const stock = await availabilityFor(db, skus);
+      for (const line of lines) {
+        const sku = skuOf(line.product.category, line.product.slug);
+        const row = stock[sku];
+        if (row && row.available < line.qty) {
+          return NextResponse.json(
+            { error: "insufficient_stock", sku, available: row.available },
+            { status: 409 }
+          );
+        }
+      }
+    } catch {
+      // 库存读取失败不阻断下单，避免数据库异常导致完全无法收款
+    }
+  }
+
   // 先落库，确保即使支付未接入也能看到完整的结账线索
   const orderRef = makeOrderRef();
-  const db = getDb();
   if (db) {
     try {
       await db

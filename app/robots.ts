@@ -7,7 +7,7 @@ export default function robots(): MetadataRoute.Robots {
       {
         userAgent: "*",
         allow: "/",
-        disallow: ["/checkout", "/checkout/", "/api/"],
+        disallow: ["/checkout", "/checkout/", "/api/", "/admin", "/admin/"],
       },
     ],
     sitemap: "https://lemonlacepen.com/sitemap.xml",
