@@ -45,9 +45,36 @@ export const metadata: Metadata = {
     description:
       "Lace, held to paper. Small-batch fabric-trimmed stationery.",
     type: "website",
-    locale: "en_EU",
+    locale: "en_US",
     siteName: "Lemonlacepen",
   },
+};
+
+/**
+ * 结构化数据：让搜索引擎与 AI 搜索（ChatGPT、Perplexity、Google AI Overviews）
+ * 能识别品牌实体、站点与所售品类，而不只是读到一段文本。
+ */
+const STORE_LD = {
+  "@context": "https://schema.org",
+  "@type": "OnlineStore",
+  name: "Lemonlacepen",
+  url: "https://lemonlacepen.com",
+  email: "info@lemonlacepen.com",
+  description:
+    "Small-batch stationery with cotton lace, fabric covers and cream paper: journals, refills, decorations, accessories and curated mystery boxes.",
+  currenciesAccepted: "USD",
+  paymentAccepted: "PayPal",
+  areaServed: "Worldwide",
+  slogan: "Lace, held to paper.",
+};
+
+const WEBSITE_LD = {
+  "@context": "https://schema.org",
+  "@type": "WebSite",
+  name: "Lemonlacepen",
+  url: "https://lemonlacepen.com",
+  inLanguage: "en-US",
+  publisher: { "@type": "Organization", name: "Lemonlacepen" },
 };
 
 export default function RootLayout({
@@ -56,6 +83,10 @@ export default function RootLayout({
   return (
     <html lang="en" data-theme={CAMPAIGN.enabled ? CAMPAIGN.theme : "none"}>
       <body className={`${display.variable} ${sans.variable}`}>
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify([STORE_LD, WEBSITE_LD]) }}
+        />
         <CartProvider>
           <noscript>
             <style>{`.reveal{opacity:1 !important;transform:none !important}`}</style>

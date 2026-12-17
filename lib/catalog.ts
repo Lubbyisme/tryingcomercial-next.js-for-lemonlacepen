@@ -37,7 +37,7 @@ export type Product = {
   slug: string;
   category: string;
   name: string;
-  /** 欧元，含增值税 */
+  /** 美元 */
   price: number;
   art: string;
   /** 图片左下角的小标签，通常是材质 */

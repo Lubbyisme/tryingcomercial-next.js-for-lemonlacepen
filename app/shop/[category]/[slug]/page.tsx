@@ -43,6 +43,28 @@ export default async function ProductPage({ params }: Props) {
 
   return (
     <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify({
+            "@context": "https://schema.org",
+            "@type": "Product",
+            name: product.name,
+            description: product.summary,
+            sku: `${product.category}/${product.slug}`,
+            category: parent.name,
+            brand: { "@type": "Brand", name: "Lemonlacepen" },
+            offers: {
+              "@type": "Offer",
+              url: `https://lemonlacepen.com/shop/${product.category}/${product.slug}`,
+              price: product.price,
+              priceCurrency: "USD",
+              availability: "https://schema.org/PreOrder",
+              seller: { "@type": "Organization", name: "Lemonlacepen" },
+            },
+          }),
+        }}
+      />
       <div className="container" style={{ paddingTop: "clamp(24px, 3vw, 40px)" }}>
         <nav className="crumbs" aria-label="Breadcrumb">
           <Link href="/shop">Shop</Link>
