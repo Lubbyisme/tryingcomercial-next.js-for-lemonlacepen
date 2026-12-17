@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { PRODUCTS } from "@/lib/catalog";
 import { FREE_SHIPPING_THRESHOLD, SHIPPING_FLAT } from "@/lib/shop";
 
 /**
  * 创建支付订单。
  * 价格全部在服务端依据 lib/catalog.ts 重新计算，前端传来的价格一律不采信。
- * 需要在 .env.local 配置 PAYPAL_CLIENT_ID / PAYPAL_SECRET 才会真正跳转支付。
+ * 结账信息先写入 D1 的 orders 表（status = pending），支付成功后在 capture 中标记 paid。
  */
 
 const PAYPAL_BASE =
@@ -15,8 +16,39 @@ const PAYPAL_BASE =
 
 type IncomingItem = { slug?: string; category?: string; qty?: number };
 
+type Customer = {
+  email?: string;
+  firstName?: string;
+  lastName?: string;
+  address?: string;
+  postal?: string;
+  city?: string;
+  country?: string;
+};
+
+type D1Like = {
+  prepare: (sql: string) => {
+    bind: (...values: unknown[]) => { run: () => Promise<unknown> };
+  };
+};
+
+function getDb(): D1Like | undefined {
+  try {
+    const { env } = getCloudflareContext();
+    return (env as Record<string, unknown>).DB as D1Like | undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function makeOrderRef() {
+  const date = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+  const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
+  return `LMP-${date}-${rand}`;
+}
+
 export async function POST(request: Request) {
-  let payload: { items?: IncomingItem[] } = {};
+  let payload: { items?: IncomingItem[]; customer?: Customer } = {};
   try {
     payload = await request.json();
   } catch {
@@ -37,6 +69,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "empty_cart" }, { status: 400 });
   }
 
+  const customer = payload.customer ?? {};
+  const email = (customer.email ?? "").trim().toLowerCase();
+  if (!email || !email.includes("@") || email.length > 254) {
+    return NextResponse.json({ error: "invalid_email" }, { status: 400 });
+  }
+
   const subtotal = lines.reduce(
     (sum, line) => sum + line.product.price * line.qty,
     0
@@ -44,11 +82,54 @@ export async function POST(request: Request) {
   const shipping = subtotal >= FREE_SHIPPING_THRESHOLD ? 0 : SHIPPING_FLAT;
   const total = subtotal + shipping;
 
+  // 先落库，确保即使支付未接入也能看到完整的结账线索
+  const orderRef = makeOrderRef();
+  const db = getDb();
+  if (db) {
+    try {
+      await db
+        .prepare(
+          `INSERT INTO orders
+            (id, email, first_name, last_name, address, postal, city, country,
+             items, subtotal, shipping, total, currency, status)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'EUR', 'pending')`
+        )
+        .bind(
+          orderRef,
+          email,
+          (customer.firstName ?? "").slice(0, 80),
+          (customer.lastName ?? "").slice(0, 80),
+          (customer.address ?? "").slice(0, 200),
+          (customer.postal ?? "").slice(0, 20),
+          (customer.city ?? "").slice(0, 80),
+          (customer.country ?? "").slice(0, 2).toUpperCase(),
+          JSON.stringify(
+            lines.map((line) => ({
+              slug: line.product.slug,
+              category: line.product.category,
+              name: line.product.name,
+              price: line.product.price,
+              qty: line.qty,
+            }))
+          ),
+          subtotal,
+          shipping,
+          total
+        )
+        .run();
+    } catch {
+      // 订单记录失败不阻断收款流程
+    }
+  }
+
   const clientId = process.env.PAYPAL_CLIENT_ID;
   const secret = process.env.PAYPAL_SECRET;
 
   if (!clientId || !secret) {
-    return NextResponse.json({ error: "payment_not_configured" }, { status: 503 });
+    return NextResponse.json(
+      { error: "payment_not_configured", orderRef },
+      { status: 503 }
+    );
   }
 
   const origin =
@@ -83,7 +164,7 @@ export async function POST(request: Request) {
         intent: "CAPTURE",
         purchase_units: [
           {
-            reference_id: "lemonlacepen",
+            reference_id: orderRef,
             description: `Lemonlacepen — ${lines.length} line(s)`,
             amount: {
               currency_code: "EUR",
@@ -128,7 +209,23 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "no_approve_link" }, { status: 502 });
     }
 
-    return NextResponse.json({ approveUrl, orderId: order.id, total });
+    if (db) {
+      try {
+        await db
+          .prepare("UPDATE orders SET paypal_order_id = ? WHERE id = ?")
+          .bind(order.id, orderRef)
+          .run();
+      } catch {
+        // 忽略：paypal_order_id 仅用于对账
+      }
+    }
+
+    return NextResponse.json({
+      approveUrl,
+      orderId: order.id,
+      orderRef,
+      total,
+    });
   } catch {
     return NextResponse.json({ error: "paypal_unreachable" }, { status: 502 });
   }

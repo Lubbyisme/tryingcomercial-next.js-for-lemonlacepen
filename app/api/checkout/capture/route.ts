@@ -1,10 +1,41 @@
 import { NextResponse } from "next/server";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
 
 /** PayPal 付款成功后回调，把订单标记为已收款 */
 const PAYPAL_BASE =
   process.env.PAYPAL_ENV === "live"
     ? "https://api-m.paypal.com"
     : "https://api-m.sandbox.paypal.com";
+
+type D1Like = {
+  prepare: (sql: string) => {
+    bind: (...values: unknown[]) => { run: () => Promise<unknown> };
+  };
+};
+
+function getDb(): D1Like | undefined {
+  try {
+    const { env } = getCloudflareContext();
+    return (env as Record<string, unknown>).DB as D1Like | undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function markPaid(orderId: string) {
+  const db = getDb();
+  if (!db) return;
+  try {
+    await db
+      .prepare(
+        "UPDATE orders SET status = 'paid', paid_at = datetime('now') WHERE paypal_order_id = ?"
+      )
+      .bind(orderId)
+      .run();
+  } catch {
+    // 标记失败不影响向用户确认支付结果
+  }
+}
 
 export async function POST(request: Request) {
   let orderId = "";
@@ -66,10 +97,13 @@ export async function POST(request: Request) {
         (detail) => detail.issue === "ORDER_ALREADY_CAPTURED"
       );
       if (alreadyCaptured) {
+        await markPaid(orderId);
         return NextResponse.json({ ok: true, status: "COMPLETED" });
       }
       return NextResponse.json({ error: "capture_failed" }, { status: 502 });
     }
+
+    await markPaid(result.id ?? orderId);
 
     return NextResponse.json({
       ok: true,

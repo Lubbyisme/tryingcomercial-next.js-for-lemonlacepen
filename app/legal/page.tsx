@@ -82,14 +82,18 @@ export default function LegalPage() {
             <h2>Privacy</h2>
             <p>
               We collect the email address you give us for Studio Notes, and the
-              details required to fulfil an order. We do not sell data. You can
-              ask for a copy, a correction or a deletion at any time by writing to{" "}
+              details needed to fulfil an order — your name, delivery address,
+              email address and the items you ordered. Order records are kept for
+              six years, as EU tax law requires; newsletter data is kept until you
+              unsubscribe. Payments are handled by PayPal, which receives your
+              payment details directly; we never see your card number. We do not
+              sell data. You can ask for a copy, a correction or a deletion at any
+              time by writing to{" "}
               <a href="mailto:info@lemonlacepen.com">info@lemonlacepen.com</a>.
             </p>
             <p>
               Newsletter data is held by our email provider under a data
-              processing agreement and removed on unsubscribe. Analytics are only
-              loaded after consent.
+              processing agreement and removed on unsubscribe.
             </p>
           </section>
 
@@ -105,9 +109,11 @@ export default function LegalPage() {
           <section id="cookies">
             <h2>Cookies</h2>
             <p>
-              This site uses only essential cookies by default — the ones that keep
-              a session and remember your cookie choice. Analytics remain off
-              until you accept them in the notice at the bottom of the page.
+              This site uses one essential cookie, which keeps your bag between
+              pages. We do not use advertising or tracking cookies. Traffic is
+              measured with Cloudflare Web Analytics, which sets no cookies and
+              does not identify individual visitors, so it needs no consent
+              banner.
             </p>
           </section>
 
