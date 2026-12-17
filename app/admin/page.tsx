@@ -401,7 +401,7 @@ export default function AdminPage() {
                 <tr key={row.id} style={{ borderBottom: "1px solid rgba(99,43,61,0.1)" }}>
                   <td style={{ padding: "8px 6px" }}>{row.id}</td>
                   <td style={{ padding: "8px 6px" }}>{row.email}</td>
-                  <td style={{ padding: "8px 6px" }}>€{Number(row.total).toFixed(2)}</td>
+                  <td style={{ padding: "8px 6px" }}>${Number(row.total).toFixed(2)}</td>
                   <td style={{ padding: "8px 6px" }}>{row.status}</td>
                   <td style={{ padding: "8px 6px" }}>{row.created_at}</td>
                 </tr>

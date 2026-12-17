@@ -9,6 +9,7 @@ import {
   PRODUCTS,
   STATUS_LABEL,
   categoryBySlug,
+  formatPrice,
   productBySlug,
   productsByCategory,
 } from "@/lib/catalog";
@@ -68,7 +69,7 @@ export default async function ProductPage({ params }: Props) {
             <h1 className="pdp__name">{product.name}</h1>
             <div className="pdp__meta">
               <span className="pdp__price">
-                {product.price % 1 === 0 ? `€${product.price}` : `€${product.price.toFixed(2)}`}
+                {formatPrice(product.price)}
               </span>
               <span className="pdp__status">{STATUS_LABEL[product.status]}</span>
             </div>
@@ -81,7 +82,7 @@ export default async function ProductPage({ params }: Props) {
                   className="btn btn--solid"
                   rel="noopener noreferrer"
                 >
-                  Buy now — {product.price % 1 === 0 ? `€${product.price}` : `€${product.price.toFixed(2)}`}
+                  Buy now — {formatPrice(product.price)}
                 </a>
               ) : (
                 <AddToBag
@@ -169,11 +170,7 @@ export default async function ProductPage({ params }: Props) {
           price: product.price,
           art: product.art,
         }}
-        priceLabel={
-          product.price % 1 === 0
-            ? `€${product.price}`
-            : `€${product.price.toFixed(2)}`
-        }
+        priceLabel={formatPrice(product.price)}
         checkoutUrl={product.checkoutUrl}
       />
     </>
