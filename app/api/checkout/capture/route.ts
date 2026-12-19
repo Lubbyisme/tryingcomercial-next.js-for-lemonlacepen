@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import {
+  consumeReservationsStatement,
+  ensureInventorySchema,
   getDb,
   skuOf,
   type D1Like,
@@ -20,14 +22,28 @@ type OrderItem = {
 };
 
 type ClaimResult =
-  | { outcome: "paid" | "already_paid" | "processing" | "missing" }
+  | { outcome: "paid" | "already_paid" | "processing" | "missing" | "rejected" }
   | { outcome: "error"; error: unknown };
+
+type BatchEntry = {
+  results?: unknown[];
+  meta?: { changes?: number };
+};
+
+function statementAffected(entry: unknown): boolean {
+  const result = entry as BatchEntry | undefined;
+  return (
+    (result?.results?.length ?? 0) > 0 ||
+    Number(result?.meta?.changes ?? 0) > 0
+  );
+}
 
 async function claimAndFulfill(orderId: string): Promise<ClaimResult> {
   const db = getDb();
   if (!db) return { outcome: "missing" };
 
   try {
+    await ensureInventorySchema(db);
     const row = await db
       .prepare("SELECT id, items, status FROM orders WHERE paypal_order_id = ?")
       .bind(orderId)
@@ -36,6 +52,11 @@ async function claimAndFulfill(orderId: string): Promise<ClaimResult> {
     if (!row) return { outcome: "missing" };
     if (row.status === "paid") return { outcome: "already_paid" };
     if (row.status === "processing") return { outcome: "processing" };
+    // 只允许正常 pending 或之前履约失败、等待重试/对账的订单进入扣款。
+    // stock_failed / payment_* 等终态不能被延迟到达的 capture 复活。
+    if (row.status !== "pending" && row.status !== "fulfillment_error") {
+      return { outcome: "rejected" };
+    }
 
     // 原子抢占：并发 capture/重试中只有一个请求能把 pending/fulfillment_error 改为 processing。
     const claim = await db
@@ -44,13 +65,13 @@ async function claimAndFulfill(orderId: string): Promise<ClaimResult> {
            SET status = 'processing',
                paid_at = COALESCE(paid_at, datetime('now'))
          WHERE id = ?
-           AND status NOT IN ('paid', 'processing')`
+           AND status IN ('pending', 'fulfillment_error')
+         RETURNING id`
       )
       .bind(row.id)
       .run();
 
-    const claimResult = claim as { meta?: { changes?: number } } | undefined;
-    if ((claimResult?.meta?.changes ?? 0) === 0) {
+    if (!statementAffected(claim)) {
       return { outcome: "processing" };
     }
 
@@ -61,7 +82,7 @@ async function claimAndFulfill(orderId: string): Promise<ClaimResult> {
       items = [];
     }
 
-    const statements: D1Statement[] = items
+    const lines = items
       .map((item) => {
         const sku =
           item.sku ||
@@ -69,27 +90,85 @@ async function claimAndFulfill(orderId: string): Promise<ClaimResult> {
         const qty = Math.max(1, Math.floor(Number(item.qty) || 1));
         return { sku, qty };
       })
-      .filter((item) => item.sku)
-      .map((item) =>
-        db
-          .prepare(
-            `UPDATE inventory
-                SET on_hand = MAX(0, on_hand - ?),
-                    updated_at = datetime('now')
-              WHERE sku = ?`
-          )
-          .bind(item.qty, item.sku)
-      );
+      .filter((item) => item.sku);
 
-    statements.push(
+    // 条件扣减：库存不足时该 SKU 命中 0 行（不会把负数钳成 0 掩盖超卖）。
+    const stockStatements: D1Statement[] = lines.map((item) =>
       db
         .prepare(
-          "UPDATE orders SET status = 'paid' WHERE id = ? AND status = 'processing'"
+          `UPDATE inventory
+              SET on_hand = on_hand - ?,
+                  updated_at = datetime('now')
+            WHERE sku = ?
+              AND on_hand >= ?
+            RETURNING sku`
         )
-        .bind(row.id)
+        .bind(item.qty, item.sku, item.qty)
     );
 
-    await db.batch(statements);
+    const paidStatement = db
+      .prepare(
+        `UPDATE orders
+            SET status = 'paid'
+          WHERE id = ? AND status = 'processing'
+          RETURNING id`
+      )
+      .bind(row.id);
+
+    // 扣库存、核销预留、订单置 paid 必须在同一个 D1 batch 事务中提交，
+    // 避免“库存已扣但订单未 paid”后重试再次扣款。
+    const ledgerStatements: D1Statement[] = [
+      ...stockStatements,
+      consumeReservationsStatement(db, row.id),
+      paidStatement,
+    ];
+
+    const batchResults = await db.batch(ledgerStatements);
+    const stockResults = batchResults.slice(0, stockStatements.length);
+    const paidResult = batchResults[batchResults.length - 1];
+    const failedIndexes = stockResults
+      .map((result, index) => (statementAffected(result) ? -1 : index))
+      .filter((index) => index >= 0);
+    const paidSucceeded = statementAffected(paidResult);
+
+    if (failedIndexes.length > 0 || !paidSucceeded) {
+      // D1 batch 中单条 UPDATE 命中 0 行不会抛错或回滚其他语句。
+      // 对已成功扣减的 SKU 做补偿回库，把订单转入人工对账；PayPal 款项已捕获，不能静默标 paid。
+      const compensation = lines
+        .map((line, index) => ({ line, index }))
+        .filter(({ index }) => !failedIndexes.includes(index))
+        .map(({ line }) =>
+          db
+            .prepare(
+              `UPDATE inventory
+                  SET on_hand = on_hand + ?, updated_at = datetime('now')
+                WHERE sku = ?`
+            )
+            .bind(line.qty, line.sku)
+        );
+      compensation.push(
+        db
+          .prepare(
+            `UPDATE stock_reservations
+                SET status = 'released', updated_at = datetime('now')
+              WHERE order_id = ? AND status IN ('held', 'consumed')`
+          )
+          .bind(row.id)
+      );
+      await db.batch(compensation).catch((error) => {
+        console.error("[capture] stock compensation failed", row.id, error);
+      });
+      await markFulfillmentError(db, orderId);
+      return {
+        outcome: "error",
+        error: new Error(
+          failedIndexes.length > 0
+            ? "insufficient_stock_at_capture"
+            : "order_paid_update_failed"
+        ),
+      };
+    }
+
     return { outcome: "paid" };
   } catch (error) {
     console.error("[capture] fulfillment failed", error);
@@ -222,6 +301,18 @@ export async function POST(request: Request) {
             "Payment was captured, but order fulfillment needs reconciliation.",
         },
         { status: 500 }
+      );
+    }
+
+    if (claim.outcome === "rejected") {
+      return NextResponse.json(
+        {
+          ok: false,
+          status: "COMPLETED",
+          fulfillment: "rejected",
+          message: "This order is no longer eligible for inventory fulfillment.",
+        },
+        { status: 409 }
       );
     }
 

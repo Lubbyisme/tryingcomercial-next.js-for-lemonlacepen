@@ -1,7 +1,13 @@
 import { NextResponse } from "next/server";
 import { isAdmin } from "@/lib/admin-auth";
-import { getDb } from "@/lib/inventory";
-import { batchInChunks } from "@/lib/db-batch";
+import { getDb, type D1Statement } from "@/lib/inventory";
+import {
+  findSkuOwners,
+  inventoryEnsureStatements,
+  inventoryUpsertStatements,
+  variantUpsertStatements,
+  type VariantWriteRow,
+} from "@/lib/product-writes";
 import {
   ensureCatalogSchema,
   listAdminProducts,
@@ -102,16 +108,14 @@ export async function POST(request: Request) {
       );
     }
 
-    const skuRows = await db
-      .prepare("SELECT sku, product_id FROM product_variants WHERE sku IN (" +
-        data.variants.map(() => "?").join(",") +
-        ")")
-      .bind(...data.variants.map((variant) => variant.sku))
-      .all<{ sku: string; product_id: string }>();
-    if ((skuRows.results ?? []).length > 0) {
+    const skuRows = await findSkuOwners(
+      db,
+      data.variants.map((variant) => variant.sku)
+    );
+    if (skuRows.length > 0) {
       const fields: Record<string, string> = {};
       data.variants.forEach((variant, index) => {
-        if ((skuRows.results ?? []).some((row) => row.sku === variant.sku)) {
+        if (skuRows.some((row) => row.sku === variant.sku)) {
           fields[`variants.${index}.sku`] = "SKU 已被其他商品使用。";
         }
       });
@@ -122,7 +126,7 @@ export async function POST(request: Request) {
     }
 
     const productId = newId("prod");
-    const statements = [];
+    const statements: D1Statement[] = [];
 
     statements.push(
       db
@@ -170,46 +174,31 @@ export async function POST(request: Request) {
         )
     );
 
-    for (const variant of data.variants) {
-      const variantId = newId("var");
-      statements.push(
-        db
-          .prepare(
-            `INSERT INTO product_variants
-              (id, product_id, sku, label, options_json, price, compare_at_price,
-               checkout_url, image_ref, position, active)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-          )
-          .bind(
-            variantId,
-            productId,
-            variant.sku,
-            variant.label,
-            JSON.stringify(variant.options),
-            variant.price,
-            variant.compareAtPrice,
-            variant.checkoutUrl,
-            variant.imageRef,
-            variant.position,
-            variant.active ? 1 : 0
-          )
-      );
+    const variantRows: VariantWriteRow[] = data.variants.map((variant) => ({
+      id: newId("var"),
+      sku: variant.sku,
+      label: variant.label,
+      options: variant.options,
+      price: variant.price,
+      compareAtPrice: variant.compareAtPrice,
+      checkoutUrl: variant.checkoutUrl,
+      imageRef: variant.imageRef,
+      position: variant.position,
+      active: variant.active,
+    }));
 
-      statements.push(
-        db
-          .prepare(
-            `INSERT INTO inventory (sku, on_hand, low_stock_at, updated_at)
-             VALUES (?, ?, ?, datetime('now'))
-             ON CONFLICT(sku) DO UPDATE SET
-               on_hand = excluded.on_hand,
-               low_stock_at = excluded.low_stock_at,
-               updated_at = datetime('now')`
-          )
-          .bind(variant.sku, variant.onHand ?? 0, variant.lowStockAt)
-      );
-    }
+    statements.push(...variantUpsertStatements(db, productId, variantRows));
+    const inventoryRows = data.variants.map((variant) => ({
+      sku: variant.sku,
+      onHand: variant.onHand,
+      lowStockAt: variant.lowStockAt,
+    }));
+    statements.push(...inventoryUpsertStatements(db, inventoryRows));
+    // 未启用/未传初始库存的 SKU 也确保库存行存在，后续盘点可直接更新。
+    statements.push(...inventoryEnsureStatements(db, inventoryRows));
 
-    await batchInChunks(db, statements);
+    // 商品、全部 SKU 与库存位于同一个 D1 batch；任一条失败则整批不提交。
+    await db.batch(statements);
 
     return NextResponse.json({
       ok: true,

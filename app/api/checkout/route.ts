@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
-import { listCatalog } from "@/lib/product-repository";
-import { availabilityFor, getDb } from "@/lib/inventory";
+import { ensureCatalogSchema, listCatalog } from "@/lib/product-repository";
+import {
+  availabilityFor,
+  getDb,
+  reserveStock,
+  type D1Like,
+} from "@/lib/inventory";
 import {
   FREE_SHIPPING_THRESHOLD,
   SHIPPING_COUNTRIES,
@@ -69,6 +74,40 @@ function makeOrderRef() {
   const date = new Date().toISOString().slice(0, 10).replace(/-/g, "");
   const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
   return `LMP-${date}-${rand}`;
+}
+
+async function cancelPendingOrder(
+  db: D1Like | undefined,
+  orderRef: string,
+  status: string
+) {
+  if (!db) return;
+  try {
+    // 释放预留和 pending 终态翻转在同一个 batch；只有仍是 pending 的订单会被取消。
+    await db.batch([
+      db
+        .prepare(
+          `UPDATE stock_reservations
+              SET status = 'released', updated_at = datetime('now')
+            WHERE order_id = ?
+              AND status = 'held'
+              AND EXISTS (
+                SELECT 1 FROM orders o
+                 WHERE o.id = ? AND o.status = 'pending'
+              )`
+        )
+        .bind(orderRef, orderRef),
+      db
+        .prepare(
+          `UPDATE orders
+              SET status = ?
+            WHERE id = ? AND status = 'pending'`
+        )
+        .bind(status, orderRef),
+    ]);
+  } catch (error) {
+    console.error("[checkout] cancel pending order failed", orderRef, error);
+  }
 }
 
 export async function POST(request: Request) {
@@ -295,6 +334,7 @@ export async function POST(request: Request) {
 
   if (db) {
     try {
+      await ensureCatalogSchema(db);
       await db
         .prepare(
           `INSERT INTO orders (
@@ -331,12 +371,44 @@ export async function POST(request: Request) {
         { status: 503 }
       );
     }
+
+    const reservation = await reserveStock(
+      db,
+      orderRef,
+      lines.map((line) => ({ sku: line.sku, qty: line.qty }))
+    );
+
+    if (!reservation.ok) {
+      await cancelPendingOrder(db, orderRef, "stock_failed");
+      if (reservation.reason === "insufficient_stock") {
+        const first = reservation.insufficient[0];
+        return NextResponse.json(
+          {
+            error: "insufficient_stock",
+            sku: first?.sku,
+            available: first?.available ?? 0,
+            items: reservation.insufficient,
+          },
+          { status: 409 }
+        );
+      }
+      return NextResponse.json(
+        {
+          error:
+            reservation.reason === "busy"
+              ? "inventory_busy"
+              : "inventory_unavailable",
+        },
+        { status: 503 }
+      );
+    }
   }
 
   const clientId = process.env.PAYPAL_CLIENT_ID;
   const secret = process.env.PAYPAL_SECRET;
 
   if (!clientId || !secret) {
+    await cancelPendingOrder(db, orderRef, "payment_unavailable");
     return NextResponse.json(
       {
         error: "payment_not_configured",
@@ -368,6 +440,7 @@ export async function POST(request: Request) {
     });
 
     if (!tokenResponse.ok) {
+      await cancelPendingOrder(db, orderRef, "payment_auth_failed");
       return NextResponse.json({ error: "paypal_auth_failed" }, { status: 502 });
     }
     const { access_token: accessToken } = (await tokenResponse.json()) as {
@@ -446,6 +519,7 @@ export async function POST(request: Request) {
     if (!orderResponse.ok) {
       const errorText = await orderResponse.text().catch(() => "");
       console.error("[paypal] create order failed", orderResponse.status, errorText.slice(0, 500));
+      await cancelPendingOrder(db, orderRef, "payment_create_failed");
       return NextResponse.json({ error: "paypal_order_failed" }, { status: 502 });
     }
 
@@ -456,6 +530,7 @@ export async function POST(request: Request) {
     const approveUrl = order.links?.find((link) => link.rel === "approve")?.href;
 
     if (!approveUrl) {
+      await cancelPendingOrder(db, orderRef, "payment_no_approve_link");
       return NextResponse.json({ error: "no_approve_link" }, { status: 502 });
     }
 
@@ -466,8 +541,9 @@ export async function POST(request: Request) {
           .bind(order.id, orderRef)
           .run();
       } catch (error) {
-        // 绑定失败会导致 capture 无法定位订单和扣库存；不要把 approve 链接交给买家。
+        // 绑定失败会导致 capture 无法定位订单和扣库存；不把 approve 链接交给买家，并释放本地预留。
         console.error("[checkout] paypal order binding failed", error);
+        await cancelPendingOrder(db, orderRef, "binding_failed");
         return NextResponse.json(
           { error: "order_binding_failed" },
           { status: 503 }
@@ -484,6 +560,7 @@ export async function POST(request: Request) {
     });
   } catch (error) {
     console.error("[paypal] unreachable", error);
+    await cancelPendingOrder(db, orderRef, "payment_unreachable");
     return NextResponse.json({ error: "paypal_unreachable" }, { status: 502 });
   }
 }

@@ -116,10 +116,10 @@ export const FREE_SHIPPING_THRESHOLD = 85;
 export const SHIPPING_FLAT = 7.9;
 ```
 
-- 可售库存 = 在库数量 − 15 分钟内未付款 PayPal 订单占用。
-- PayPal 捕获成功后按订单中的 SKU 扣减实际库存；重复 capture 不会重复扣减。
-- 超过 15 分钟未完成支付的 pending 订单，其占用会在库存查询时自然释放，不需要定时任务。
-- Inventory 标签页可做盘点和阈值修改；商品编辑页保存时也可直接设置在库数量。
+- 可售库存 = 在库数量 − `stock_reservations` 中 15 分钟内有效的订单预留。
+- 创建订单时通过条件 `INSERT ... SELECT` 原子占用库存；并发订单不能基于同一份旧库存同时超卖。支付创建失败会释放预留，超时未支付的预留会在库存查询时自动排除，不需要定时任务。
+- PayPal 捕获成功后按订单中的 SKU 条件扣减实际库存（`on_hand >= qty`，不会把负数钳成 0）并把预留标记为 `consumed`；订单状态会先原子抢占为 `processing`，重复 capture 不会重复扣减。若支付完成但库存不足，已扣减的其他 SKU 会补偿回库，订单进入 `fulfillment_error` 等待补货、退款或人工对账。
+- Inventory 标签页可做盘点和阈值修改；商品编辑页只有手动修改某个 SKU 的库存框时才会更新该数量，避免用打开页面时的旧快照覆盖成交扣减。
 
 ---
 
@@ -207,6 +207,7 @@ NEXT_PUBLIC_SITE_URL=https://你的正式域名
 2. Cloudflare 构建命令通常为 `npx opennextjs-cloudflare build`，部署命令为 `npx opennextjs-cloudflare deploy`；若项目此前已部署成功，不要随意更改现有构建设置。
 3. 在 Worker → **Settings → Variables and Secrets** 配置：
    - `ADMIN_PASSWORD`
+   - 可选：`ADMIN_SESSION_SECRET`、`ADMIN_SESSION_TTL_SECONDS`（默认 7 天）
    - `PAYPAL_CLIENT_ID`
    - `PAYPAL_SECRET`
    - `PAYPAL_ENV`
@@ -299,7 +300,7 @@ D1 的 `orders` 与 `returns` 表；后台 Orders/Returns 标签展示最近记�
 
 ## 已知限制 / 后续建议
 
-- 后台为单一 `ADMIN_PASSWORD`，没有多员工角色和操作审计。
+- 后台为单一 `ADMIN_PASSWORD`，登录 Cookie 是带过期时间的 HMAC 会话，D1 `admin_sessions` 支持退出登录吊销；但没有多员工角色和细粒度操作审计。
 - 营销系列是标签，暂未提供独立系列落地页。
 - 币种仅 USD；波兰语、PLN、BLIK/Przelewy24、InPost Paczkomat 和 EU VAT/IOSS 是下一阶段本地化任务。
 - 邮件订阅、订单邮件通知和物流单号填写尚未接入。

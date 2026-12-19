@@ -397,6 +397,33 @@ CREATE TABLE IF NOT EXISTS rate_limit (
 );
 
 CREATE INDEX IF NOT EXISTS idx_rate_limit_key_ts ON rate_limit(key, ts);
+
+CREATE TABLE IF NOT EXISTS stock_reservations (
+  order_id TEXT NOT NULL,
+  sku TEXT NOT NULL,
+  qty INTEGER NOT NULL CHECK (qty > 0),
+  status TEXT NOT NULL DEFAULT 'held',
+  expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (order_id, sku)
+);
+
+CREATE INDEX IF NOT EXISTS idx_stock_reservations_active
+  ON stock_reservations(sku, status, expires_at);
+
+CREATE TABLE IF NOT EXISTS admin_sessions (
+  jti TEXT PRIMARY KEY,
+  expires_at TEXT NOT NULL,
+  revoked_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  last_seen_at TEXT,
+  ip_hash TEXT,
+  user_agent TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_admin_sessions_expires
+  ON admin_sessions(expires_at);
 `;
 
 export async function ensureCatalogSchema(db: D1Like): Promise<void> {
@@ -420,6 +447,7 @@ export async function ensureCatalogSchema(db: D1Like): Promise<void> {
       await addColumn(db, "orders", "tax_reference", "TEXT NOT NULL DEFAULT ''");
       await addColumn(db, "products", "compare_at_basis", "TEXT NOT NULL DEFAULT ''");
 
+      await backfillPendingReservationsOnce(db);
       await seedCatalogOnce(db);
     })().catch((error) => {
       globalThis[SCHEMA_READY_KEY] = undefined;
@@ -427,6 +455,62 @@ export async function ensureCatalogSchema(db: D1Like): Promise<void> {
     });
   }
   await globalThis[SCHEMA_READY_KEY];
+}
+
+/** 一次性把上线瞬间仍有效的旧 pending 订单占用迁移到预留台账。 */
+async function backfillPendingReservationsOnce(db: D1Like) {
+  const marker = await db
+    .prepare("SELECT value FROM app_settings WHERE key = ?")
+    .bind("reservations_backfill_v1")
+    .first<{ value: string }>();
+  if (marker?.value === "done") return;
+
+  const pending = await db
+    .prepare(
+      `SELECT id, items, created_at
+         FROM orders
+        WHERE status = 'pending'
+          AND created_at >= datetime('now', '-15 minutes')`
+    )
+    .all<{ id: string; items: string | null; created_at: string }>();
+
+  const statements = [];
+  for (const order of pending.results ?? []) {
+    const items = parseJson<
+      { sku?: string; category?: string; slug?: string; qty?: number }[]
+    >(order.items, []);
+    const merged = new Map<string, number>();
+    for (const item of items) {
+      const sku =
+        item.sku ||
+        (item.category && item.slug ? skuOf(item.category, item.slug) : "");
+      if (!sku) continue;
+      const qty = Math.max(1, Math.floor(Number(item.qty) || 1));
+      merged.set(sku, (merged.get(sku) ?? 0) + qty);
+    }
+    for (const [sku, qty] of merged) {
+      statements.push(
+        db
+          .prepare(
+            `INSERT OR IGNORE INTO stock_reservations
+              (order_id, sku, qty, status, expires_at, created_at, updated_at)
+             VALUES (?, ?, ?, 'held', datetime(?, '+15 minutes'), datetime('now'), datetime('now'))`
+          )
+          .bind(order.id, sku, qty, order.created_at)
+      );
+    }
+  }
+
+  statements.push(
+    db
+      .prepare(
+        `INSERT INTO app_settings (key, value, updated_at)
+         VALUES ('reservations_backfill_v1', 'done', datetime('now'))
+         ON CONFLICT(key) DO UPDATE SET value = 'done', updated_at = datetime('now')`
+      )
+  );
+
+  await batchInChunks(db, statements);
 }
 
 async function seedCatalogOnce(db: D1Like) {

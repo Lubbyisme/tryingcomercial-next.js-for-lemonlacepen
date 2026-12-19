@@ -25,6 +25,7 @@ type VariantDraft = {
   imageRef: string;
   active: boolean;
   skuTouched?: boolean;
+  stockTouched?: boolean;
 };
 
 type AxisDraft = {
@@ -134,6 +135,8 @@ function variantFromProduct(product: CatalogProduct): VariantDraft[] {
     imageRef: variant.imageRef ?? "",
     active: variant.active,
     skuTouched: true,
+    // 打开页面时的库存只是快照；未手动修改就不回传，避免覆盖期间成交扣减或盘点调整。
+    stockTouched: false,
   }));
 }
 
@@ -406,6 +409,7 @@ export default function ProductForm({ productId }: { productId?: string }) {
           imageRef: match?.imageRef ?? "",
           active: match?.active ?? true,
           skuTouched: true,
+          stockTouched: match?.stockTouched ?? false,
         };
       });
     });
@@ -518,6 +522,16 @@ export default function ProductForm({ productId }: { productId?: string }) {
         localErrors[`variants.${index}.onHand`] =
           "新 SKU 必须填写初始库存；0 表示售罄。";
       }
+      if (
+        variant.existing &&
+        variant.stockTouched &&
+        (variant.onHand.trim() === "" ||
+          !Number.isInteger(Number(variant.onHand)) ||
+          Number(variant.onHand) < 0)
+      ) {
+        localErrors[`variants.${index}.onHand`] =
+          "修改库存时需填写 0 或更大的整数；若不想调整，请恢复原数字。";
+      }
       if (!variant.sku.trim()) {
         localErrors[`variants.${index}.sku`] = "SKU 必填。";
       }
@@ -541,18 +555,25 @@ export default function ProductForm({ productId }: { productId?: string }) {
       detail: form.detailText,
       specs: specs.filter((spec) => spec.label.trim()),
       images,
-      variants: variants.map((variant) => ({
-        id: variant.id,
-        sku: variant.sku.trim(),
-        label: variant.label.trim() || "Standard",
-        options: variant.options,
-        price: variant.price === "" ? null : Number(variant.price),
-        onHand: variant.onHand.trim() === "" ? undefined : Number(variant.onHand),
-        lowStockAt: variant.lowStockAt === "" ? 3 : Number(variant.lowStockAt),
-        checkoutUrl: variant.checkoutUrl.trim() || null,
-        imageRef: variant.imageRef || null,
-        active: variant.active,
-      })),
+      variants: variants.map((variant) => {
+        // 已有 SKU 未手动改库存时省略 onHand，后端会保留实时库存；新 SKU 必须提交初始数量。
+        const includeStock = !variant.existing || variant.stockTouched === true;
+        return {
+          id: variant.id,
+          sku: variant.sku.trim(),
+          label: variant.label.trim() || "Standard",
+          options: variant.options,
+          price: variant.price === "" ? null : Number(variant.price),
+          onHand:
+            includeStock && variant.onHand.trim() !== ""
+              ? Number(variant.onHand)
+              : undefined,
+          lowStockAt: variant.lowStockAt === "" ? 3 : Number(variant.lowStockAt),
+          checkoutUrl: variant.checkoutUrl.trim() || null,
+          imageRef: variant.imageRef || null,
+          active: variant.active,
+        };
+      }),
     };
 
     setSaving(mode);
@@ -595,7 +616,13 @@ export default function ProductForm({ productId }: { productId?: string }) {
           `/api/admin/products/${encodeURIComponent(productId!)}`,
           { cache: "no-store" }
         ).then((r) => r.json());
-        if (refreshed.product) setCurrentProduct(refreshed.product);
+        if (refreshed.product) {
+          setCurrentProduct(refreshed.product);
+          // 用服务端最新库存重置 SKU 行，并清除 stockTouched，避免再次保存旧快照。
+          const rows = variantFromProduct(refreshed.product);
+          setVariants(rows);
+          setAxes(deriveAxes(rows));
+        }
       }
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch {
@@ -841,8 +868,9 @@ export default function ProductForm({ productId }: { productId?: string }) {
               </label>
             </div>
             <p className="admin-hint">
-              库存数量在上架时明确填写。<strong>0 表示前台显示 Sold out</strong>
-              ，不是无限库存；已有 SKU 编码用于订单和库存，创建后不能修改。
+              新 SKU 必须填写初始库存，<strong>0 表示前台显示 Sold out</strong>
+              ，不是无限库存。编辑已有商品时，未手动改动的库存框不会覆盖实时库存；日常盘点请使用上方
+              Inventory 标签。已有 SKU 编码用于订单和库存，创建后不能修改。
             </p>
 
             <div className="admin-axis-box">
@@ -992,7 +1020,10 @@ export default function ProductForm({ productId }: { productId?: string }) {
                           value={variant.onHand}
                           placeholder="必填，0=售罄"
                           onChange={(e) =>
-                            updateVariant(variant.clientKey, { onHand: e.target.value })
+                            updateVariant(variant.clientKey, {
+                              onHand: e.target.value,
+                              stockTouched: true,
+                            })
                           }
                         />
                       </td>

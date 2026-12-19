@@ -119,6 +119,33 @@ CREATE TABLE IF NOT EXISTS rate_limit (
 
 CREATE INDEX IF NOT EXISTS idx_rate_limit_key_ts ON rate_limit(key, ts);
 
+CREATE TABLE IF NOT EXISTS stock_reservations (
+  order_id TEXT NOT NULL,
+  sku TEXT NOT NULL,
+  qty INTEGER NOT NULL CHECK (qty > 0),
+  status TEXT NOT NULL DEFAULT 'held',
+  expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (order_id, sku)
+);
+
+CREATE INDEX IF NOT EXISTS idx_stock_reservations_active
+  ON stock_reservations(sku, status, expires_at);
+
+CREATE TABLE IF NOT EXISTS admin_sessions (
+  jti TEXT PRIMARY KEY,
+  expires_at TEXT NOT NULL,
+  revoked_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  last_seen_at TEXT,
+  ip_hash TEXT,
+  user_agent TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_admin_sessions_expires
+  ON admin_sessions(expires_at);
+
 -- 首次部署后，应用会把 lib/catalog.ts 中的 13 个商品一次性种子为 active、
 -- 默认 SKU = category/slug、库存 0；已有 inventory.on_hand 不会被覆盖。
 -- 种子完成后 app_settings.catalog_seed_v1 = done，不会在运营者清空商品后复活数据。

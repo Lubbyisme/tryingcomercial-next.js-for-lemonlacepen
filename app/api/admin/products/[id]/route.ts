@@ -1,7 +1,15 @@
 import { NextResponse } from "next/server";
 import { isAdmin } from "@/lib/admin-auth";
-import { getDb } from "@/lib/inventory";
-import { batchInChunks } from "@/lib/db-batch";
+import { getDb, type D1Statement } from "@/lib/inventory";
+import {
+  deactivateAllVariantsStatement,
+  findSkuOwners,
+  inventoryEnsureStatements,
+  inventoryUpsertStatements,
+  variantUpsertStatements,
+  type InventoryWriteRow,
+  type VariantWriteRow,
+} from "@/lib/product-writes";
 import {
   ensureCatalogSchema,
   getProductById,
@@ -169,17 +177,13 @@ export async function PUT(request: Request, context: RouteContext) {
       }
     });
 
-    const skuRows = await db
-      .prepare(
-        "SELECT sku, product_id FROM product_variants WHERE sku IN (" +
-          data.variants.map(() => "?").join(",") +
-          ")"
-      )
-      .bind(...data.variants.map((variant) => variant.sku))
-      .all<{ sku: string; product_id: string }>();
+    const skuRows = await findSkuOwners(
+      db,
+      data.variants.map((variant) => variant.sku)
+    );
 
     data.variants.forEach((variant, index) => {
-      const usedByOther = (skuRows.results ?? []).find(
+      const usedByOther = skuRows.find(
         (row) => row.sku === variant.sku && row.product_id !== id
       );
       if (usedByOther) {
@@ -208,7 +212,7 @@ export async function PUT(request: Request, context: RouteContext) {
       pathHistory.unshift(oldPath);
     }
 
-    const statements = [];
+    const statements: D1Statement[] = [];
 
     statements.push(
       db
@@ -263,109 +267,45 @@ export async function PUT(request: Request, context: RouteContext) {
         )
     );
 
-    const retainedIds = new Set<string>();
+    const variantRows: VariantWriteRow[] = [];
+    const inventoryRows: InventoryWriteRow[] = [];
+
+    // 先全部停用，再由下面的 UPSERT 按本次表单恢复；被移除的规格会保留为 inactive。
+    statements.push(deactivateAllVariantsStatement(db, id));
 
     for (const variant of data.variants) {
       const existingVariant =
         (variant.id && variantsById.get(variant.id)) ||
         variantsBySku.get(variant.sku);
       const variantId = existingVariant?.id ?? newVariantId();
-      retainedIds.add(variantId);
 
-      if (existingVariant) {
-        statements.push(
-          db
-            .prepare(
-              `UPDATE product_variants SET
-                label = ?, options_json = ?, price = ?, compare_at_price = ?,
-                checkout_url = ?, image_ref = ?, position = ?, active = ?,
-                updated_at = datetime('now')
-               WHERE id = ? AND product_id = ?`
-            )
-            .bind(
-              variant.label,
-              JSON.stringify(variant.options),
-              variant.price,
-              variant.compareAtPrice,
-              variant.checkoutUrl,
-              variant.imageRef,
-              variant.position,
-              variant.active ? 1 : 0,
-              variantId,
-              id
-            )
-        );
-      } else {
-        statements.push(
-          db
-            .prepare(
-              `INSERT INTO product_variants
-                (id, product_id, sku, label, options_json, price, compare_at_price,
-                 checkout_url, image_ref, position, active)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-            )
-            .bind(
-              variantId,
-              id,
-              variant.sku,
-              variant.label,
-              JSON.stringify(variant.options),
-              variant.price,
-              variant.compareAtPrice,
-              variant.checkoutUrl,
-              variant.imageRef,
-              variant.position,
-              variant.active ? 1 : 0
-            )
-        );
-      }
+      variantRows.push({
+        id: variantId,
+        sku: variant.sku,
+        label: variant.label,
+        options: variant.options,
+        price: variant.price,
+        compareAtPrice: variant.compareAtPrice,
+        checkoutUrl: variant.checkoutUrl,
+        imageRef: variant.imageRef,
+        position: variant.position,
+        active: variant.active,
+      });
 
-      if (variant.onHand !== undefined) {
-        // 显式传入库存（包括 0）才更新在库数量。
-        statements.push(
-          db
-            .prepare(
-              `INSERT INTO inventory (sku, on_hand, low_stock_at, updated_at)
-               VALUES (?, ?, ?, datetime('now'))
-               ON CONFLICT(sku) DO UPDATE SET
-                 on_hand = excluded.on_hand,
-                 low_stock_at = excluded.low_stock_at,
-                 updated_at = datetime('now')`
-            )
-            .bind(variant.sku, variant.onHand, variant.lowStockAt)
-        );
-      } else {
-        // 未传库存时绝不改 on_hand；只更新阈值，并确保库存行存在。
-        statements.push(
-          db
-            .prepare(
-              `INSERT INTO inventory (sku, on_hand, low_stock_at, updated_at)
-               VALUES (?, 0, ?, datetime('now'))
-               ON CONFLICT(sku) DO UPDATE SET
-                 low_stock_at = excluded.low_stock_at,
-                 updated_at = datetime('now')`
-            )
-            .bind(variant.sku, variant.lowStockAt)
-        );
-      }
+      inventoryRows.push({
+        sku: variant.sku,
+        // undefined 时帮助函数只更新阈值并确保库存行存在，不覆盖 on_hand。
+        onHand: variant.onHand,
+        lowStockAt: variant.lowStockAt,
+      });
     }
 
-    // 表单中移除的旧 SKU 不物理删除，避免历史订单/退货失联；仅停用。
-    for (const row of variantsInDb) {
-      if (!retainedIds.has(row.id)) {
-        statements.push(
-          db
-            .prepare(
-              `UPDATE product_variants
-               SET active = 0, updated_at = datetime('now')
-               WHERE id = ? AND product_id = ?`
-            )
-            .bind(row.id, id)
-        );
-      }
-    }
+    statements.push(...variantUpsertStatements(db, id, variantRows));
+    statements.push(...inventoryUpsertStatements(db, inventoryRows));
+    statements.push(...inventoryEnsureStatements(db, inventoryRows));
 
-    await batchInChunks(db, statements);
+    // 商品资料、全部 SKU、库存与停用操作在同一个 D1 batch 中原子提交。
+    await db.batch(statements);
 
     return NextResponse.json({
       ok: true,
