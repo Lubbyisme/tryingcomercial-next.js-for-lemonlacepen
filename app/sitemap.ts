@@ -1,11 +1,15 @@
 import type { MetadataRoute } from "next";
-import { CATEGORIES, PRODUCTS } from "@/lib/catalog";
+import { CATEGORIES } from "@/lib/catalog";
+import { listCatalog } from "@/lib/product-repository";
 
-const BASE = "https://lemonlacepen.com";
+const BASE = process.env.NEXT_PUBLIC_SITE_URL || "https://lemonlacepen.com";
 
-/** 站点地图：让搜索引擎发现全部页面，商品增删会自动同步 */
-export default function sitemap(): MetadataRoute.Sitemap {
+export const dynamic = "force-dynamic";
+
+/** 站点地图：读取后台可见商品；数据库不可用时回退静态目录 */
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const lastModified = new Date();
+  const products = await listCatalog();
 
   const staticPages: MetadataRoute.Sitemap = [
     { url: `${BASE}/`, lastModified, changeFrequency: "weekly", priority: 1 },
@@ -22,9 +26,9 @@ export default function sitemap(): MetadataRoute.Sitemap {
     priority: 0.8,
   }));
 
-  const productPages: MetadataRoute.Sitemap = PRODUCTS.map((product) => ({
+  const productPages: MetadataRoute.Sitemap = products.map((product) => ({
     url: `${BASE}/shop/${product.category}/${product.slug}`,
-    lastModified,
+    lastModified: product.updatedAt ? new Date(product.updatedAt + "Z") : lastModified,
     changeFrequency: "monthly",
     priority: 0.7,
   }));

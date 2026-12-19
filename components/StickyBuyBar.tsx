@@ -6,10 +6,18 @@ type Props = {
   item: CartInput;
   priceLabel: string;
   checkoutUrl?: string;
+  disabled?: boolean;
+  buttonLabel?: string;
 };
 
 /** 移动端吸底购买条：只在 ≤760px 显示，桌面端完全隐藏 */
-export default function StickyBuyBar({ item, priceLabel, checkoutUrl }: Props) {
+export default function StickyBuyBar({
+  item,
+  priceLabel,
+  checkoutUrl,
+  disabled = false,
+  buttonLabel = "Add to bag",
+}: Props) {
   const { add, setOpen } = useCart();
 
   return (
@@ -20,7 +28,7 @@ export default function StickyBuyBar({ item, priceLabel, checkoutUrl }: Props) {
           <span className="sticky-buy__name">{item.name}</span>
           <span className="sticky-buy__price">{priceLabel}</span>
         </div>
-        {checkoutUrl ? (
+        {checkoutUrl && !disabled ? (
           <a
             href={checkoutUrl}
             className="btn btn--solid btn--sm"
@@ -32,12 +40,14 @@ export default function StickyBuyBar({ item, priceLabel, checkoutUrl }: Props) {
           <button
             type="button"
             className="btn btn--solid btn--sm"
+            disabled={disabled}
+            style={disabled ? { opacity: 0.45, cursor: "not-allowed" } : undefined}
             onClick={() => {
               add(item);
               setOpen(true);
             }}
           >
-            Add to bag
+            {buttonLabel}
           </button>
         )}
       </div>

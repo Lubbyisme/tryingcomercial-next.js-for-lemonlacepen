@@ -12,7 +12,7 @@ export default function AddToBag({
   label?: string;
 }) {
   const { add } = useCart();
-  const sku = `${item.category}/${item.slug}`;
+  const sku = item.sku;
   const [stock, setStock] = useState<{
     available: number;
     lowStockAt: number;
@@ -22,11 +22,15 @@ export default function AddToBag({
     let alive = true;
     fetch(`/api/inventory?skus=${encodeURIComponent(sku)}`, { cache: "no-store" })
       .then((response) => response.json())
-      .then((data: { stock?: Record<string, { available: number; lowStockAt: number }> }) => {
-        if (!alive) return;
-        const row = data.stock?.[sku];
-        if (row) setStock({ available: row.available, lowStockAt: row.lowStockAt });
-      })
+      .then(
+        (data: {
+          stock?: Record<string, { available: number; lowStockAt: number }>;
+        }) => {
+          if (!alive) return;
+          const row = data.stock?.[sku];
+          if (row) setStock({ available: row.available, lowStockAt: row.lowStockAt });
+        }
+      )
       .catch(() => {
         // 库存读不到时保持可购买，由结账接口兜底校验
       });
@@ -36,7 +40,8 @@ export default function AddToBag({
   }, [sku]);
 
   const soldOut = stock !== null && stock.available <= 0;
-  const low = stock !== null && stock.available > 0 && stock.available <= stock.lowStockAt;
+  const low =
+    stock !== null && stock.available > 0 && stock.available <= stock.lowStockAt;
 
   return (
     <div style={{ display: "grid", gap: 8 }}>

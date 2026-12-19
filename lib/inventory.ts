@@ -41,7 +41,12 @@ export type StockSnapshot = {
 type InventoryRow = { sku: string; on_hand: number; low_stock_at: number };
 type PendingRow = { items: string | null };
 
-type OrderItem = { slug?: string; category?: string; qty?: number };
+type OrderItem = {
+  sku?: string;
+  slug?: string;
+  category?: string;
+  qty?: number;
+};
 
 export async function loadStock(db: D1Like): Promise<StockSnapshot[]> {
   const inventory = await db
@@ -61,8 +66,13 @@ export async function loadStock(db: D1Like): Promise<StockSnapshot[]> {
     try {
       const items = JSON.parse(row.items) as OrderItem[];
       for (const item of items) {
-        if (!item.slug || !item.category) continue;
-        const key = skuOf(item.category, item.slug);
+        const key =
+          typeof item.sku === "string" && item.sku
+            ? item.sku
+            : item.category && item.slug
+              ? skuOf(item.category, item.slug)
+              : "";
+        if (!key) continue;
         held[key] = (held[key] ?? 0) + (Number(item.qty) || 0);
       }
     } catch {

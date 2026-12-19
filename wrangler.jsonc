@@ -19,4 +19,12 @@
       "database_id": "9b893ebb-3703-4cca-a6de-fd6b8564ef9a"
     }
   ]
+  // 创建 R2 bucket `lemonlacepen-media` 后，取消以下注释并重新部署：
+  // ,
+  // "r2_buckets": [
+  //   {
+  //     "binding": "MEDIA",
+  //     "bucket_name": "lemonlacepen-media"
+  //   }
+  // ]
 }

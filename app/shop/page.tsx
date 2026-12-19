@@ -2,7 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import Reveal from "@/components/Reveal";
 import ProductCard from "@/components/ProductCard";
-import { CATEGORIES, PRODUCTS, productsByCategory } from "@/lib/catalog";
+import { CATEGORIES } from "@/lib/catalog";
+import { listCatalog } from "@/lib/product-repository";
+
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Shop",
@@ -10,9 +13,10 @@ export const metadata: Metadata = {
     "Journals, inserts, decor, accessories and sealed mystery boxes — small-batch stationery. Prices in USD.",
 };
 
-const FEATURED = PRODUCTS.filter((product) => product.featured);
+export default async function ShopPage() {
+  const products = await listCatalog();
+  const featured = products.filter((product) => product.featured);
 
-export default function ShopPage() {
   return (
     <>
       <section className="page-hero page-hero--pattern">
@@ -38,23 +42,26 @@ export default function ShopPage() {
       <section className="section" style={{ paddingBottom: 0 }}>
         <div className="container">
           <div className="cat-grid">
-            {CATEGORIES.map((category, index) => (
-              <Reveal key={category.slug} delay={index * 60}>
-                <Link href={`/shop/${category.slug}`} className="cat-card">
-                  <div className="cat-card__art">
-                    <div className={`art grain ${category.art}`} />
-                  </div>
-                  <div className="cat-card__body">
-                    <span className="num">0{index + 1}</span>
-                    <h2 className="cat-card__name">{category.name}</h2>
-                    <p className="cat-card__tagline">{category.tagline}</p>
-                    <span className="cat-card__count">
-                      {productsByCategory(category.slug).length} pieces
-                    </span>
-                  </div>
-                </Link>
-              </Reveal>
-            ))}
+            {CATEGORIES.map((category, index) => {
+              const count = products.filter(
+                (product) => product.category === category.slug
+              ).length;
+              return (
+                <Reveal key={category.slug} delay={index * 60}>
+                  <Link href={`/shop/${category.slug}`} className="cat-card">
+                    <div className="cat-card__art">
+                      <div className={`art grain ${category.art}`} />
+                    </div>
+                    <div className="cat-card__body">
+                      <span className="num">0{index + 1}</span>
+                      <h2 className="cat-card__name">{category.name}</h2>
+                      <p className="cat-card__tagline">{category.tagline}</p>
+                      <span className="cat-card__count">{count} pieces</span>
+                    </div>
+                  </Link>
+                </Reveal>
+              );
+            })}
           </div>
         </div>
       </section>
@@ -71,24 +78,31 @@ export default function ShopPage() {
                 </h2>
               </div>
               <p className="body-sm" style={{ maxWidth: "32ch" }}>
-                Sample visuals shown. Studio photography and final colourways are
-                in production — the dimensions and materials are already fixed.
+                Small runs and studio photography are added as each piece is
+                packed. Prices are shown in USD.
               </p>
             </div>
           </Reveal>
 
-          <div className="product-grid">
-            {PRODUCTS.map((product, index) => (
-              <Reveal key={product.slug} delay={(index % 3) * 70}>
-                <ProductCard product={product} />
-              </Reveal>
-            ))}
-          </div>
+          {products.length > 0 ? (
+            <div className="product-grid">
+              {products.map((product, index) => (
+                <Reveal key={product.id} delay={(index % 3) * 70}>
+                  <ProductCard product={product} />
+                </Reveal>
+              ))}
+            </div>
+          ) : (
+            <p className="lede">
+              Products are being prepared. Please check back soon or join Studio
+              Notes for the release.
+            </p>
+          )}
         </div>
       </section>
 
       {/* 精选 / 导流 */}
-      {FEATURED.length > 0 && (
+      {featured.length > 0 && (
         <section className="section" style={{ paddingTop: 0 }}>
           <div className="container">
             <Reveal>

@@ -3,13 +3,12 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import Reveal from "@/components/Reveal";
 import ProductCard from "@/components/ProductCard";
-import { CATEGORIES, categoryBySlug, productsByCategory } from "@/lib/catalog";
+import { CATEGORIES, categoryBySlug } from "@/lib/catalog";
+import { listCatalog } from "@/lib/product-repository";
+
+export const dynamic = "force-dynamic";
 
 type Props = { params: Promise<{ category: string }> };
-
-export function generateStaticParams() {
-  return CATEGORIES.map((category) => ({ category: category.slug }));
-}
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { category } = await params;
@@ -26,7 +25,7 @@ export default async function CategoryPage({ params }: Props) {
   if (!data) notFound();
 
   const index = CATEGORIES.indexOf(data);
-  const items = productsByCategory(category);
+  const items = await listCatalog({ category });
 
   return (
     <>
@@ -83,7 +82,7 @@ export default async function CategoryPage({ params }: Props) {
           {items.length > 0 ? (
             <div className="product-grid">
               {items.map((product, i) => (
-                <Reveal key={product.slug} delay={(i % 3) * 70}>
+                <Reveal key={product.id} delay={(i % 3) * 70}>
                   <ProductCard product={product} />
                 </Reveal>
               ))}
@@ -107,7 +106,7 @@ export default async function CategoryPage({ params }: Props) {
           <Reveal>
             <div className="cat-foot">
               <p className="body-sm" style={{ maxWidth: "40ch" }}>
-                Shipping rates and delivery windows are
+                Shipping rates, delivery windows, returns and sales tax are
                 published on the{" "}
                 <Link href="/legal#shipping" style={{ textDecoration: "underline" }}>
                   client care page

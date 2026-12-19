@@ -47,8 +47,13 @@ export default function CartDrawer() {
           <>
             <ul className="drawer__list">
               {items.map((item) => (
-                <li className="line" key={item.slug}>
-                  <div className={`line__thumb art ${item.art}`} aria-hidden="true" />
+                <li className="line" key={item.sku}>
+                  {item.image ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img className="line__thumb line__thumb--image" src={item.image} alt="" />
+                  ) : (
+                    <div className={`line__thumb art ${item.art}`} aria-hidden="true" />
+                  )}
                   <div className="line__body">
                     <Link
                       href={`/shop/${item.category}/${item.slug}`}
@@ -57,12 +62,15 @@ export default function CartDrawer() {
                     >
                       {item.name}
                     </Link>
+                    {item.variantLabel && item.variantLabel !== "Standard" && (
+                      <span className="cart-item__variant">{item.variantLabel}</span>
+                    )}
                     <span className="line__price">{formatPrice(item.price)}</span>
                     <div className="line__qty">
                       <button
                         type="button"
                         aria-label="Decrease quantity"
-                        onClick={() => setQty(item.slug, item.qty - 1)}
+                        onClick={() => setQty(item.sku, item.qty - 1)}
                       >
                         −
                       </button>
@@ -70,14 +78,14 @@ export default function CartDrawer() {
                       <button
                         type="button"
                         aria-label="Increase quantity"
-                        onClick={() => setQty(item.slug, item.qty + 1)}
+                        onClick={() => setQty(item.sku, Math.min(99, item.qty + 1))}
                       >
                         +
                       </button>
                       <button
                         type="button"
                         className="line__remove"
-                        onClick={() => remove(item.slug)}
+                        onClick={() => remove(item.sku)}
                       >
                         Remove
                       </button>
@@ -104,7 +112,7 @@ export default function CartDrawer() {
                 <span>{formatPrice(subtotal)}</span>
               </div>
               <p className="drawer__note">
-                Shipping calculated at checkout.
+                Shipping and U.S. sales tax are calculated at checkout based on your address.
               </p>
 
               <Link

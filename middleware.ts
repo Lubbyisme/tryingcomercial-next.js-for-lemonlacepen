@@ -10,7 +10,17 @@ import { NextResponse, type NextRequest } from "next/server";
  * 缓存：HTML 只缓存 60 秒（stale-while-revalidate 5 分钟），
  * 避免价格/库存更新后长期显示旧内容；静态资源仍由 Next 长期缓存。
  */
-const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1"]);
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "0.0.0.0"]);
+
+function isLocalHostname(hostname: string) {
+  if (LOCAL_HOSTS.has(hostname)) return true;
+  // 局域网手机预览（192.168.x.x / 10.x.x.x / 172.16-31.x.x）不做 HTTPS 跳转。
+  return (
+    /^192\.168\.\d{1,3}\.\d{1,3}$/.test(hostname) ||
+    /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(hostname) ||
+    /^172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}$/.test(hostname)
+  );
+}
 
 const HTML_CACHE = "public, max-age=0, s-maxage=60, stale-while-revalidate=300";
 
@@ -25,7 +35,7 @@ function isAsset(pathname: string) {
 
 export function middleware(request: NextRequest) {
   const url = request.nextUrl.clone();
-  const isLocal = LOCAL_HOSTS.has(url.hostname);
+  const isLocal = isLocalHostname(url.hostname);
 
   if (!isLocal) {
     let changed = false;
@@ -41,7 +51,11 @@ export function middleware(request: NextRequest) {
   }
 
   const response = NextResponse.next();
-  if (!isAsset(url.pathname)) {
+  const pathname = url.pathname;
+
+  if (pathname.startsWith("/admin") || pathname.startsWith("/checkout")) {
+    response.headers.set("Cache-Control", "no-store, private");
+  } else if (!isAsset(pathname)) {
     response.headers.set("Cache-Control", HTML_CACHE);
   }
   return response;

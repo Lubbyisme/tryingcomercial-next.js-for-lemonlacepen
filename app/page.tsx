@@ -1,6 +1,10 @@
 import Link from "next/link";
 import Reveal from "@/components/Reveal";
 import NotesForm from "@/components/NotesForm";
+import ProductCard from "@/components/ProductCard";
+import { listCatalog } from "@/lib/product-repository";
+
+export const dynamic = "force-dynamic";
 
 const MARQUEE = [
   "Cotton lace",
@@ -71,7 +75,10 @@ const RITUAL = [
   },
 ];
 
-export default function HomePage() {
+export default async function HomePage() {
+  const products = await listCatalog();
+  const featured = products.filter((product) => product.featured).slice(0, 3);
+
   return (
     <>
       {/* ---------- Hero ---------- */}
@@ -325,6 +332,33 @@ export default function HomePage() {
           </div>
         </div>
       </section>
+
+      {featured.length > 0 && (
+        <section className="section" style={{ paddingTop: 0 }}>
+          <div className="container">
+            <Reveal>
+              <div className="worlds__head">
+                <div>
+                  <p className="eyebrow">Selected pieces</p>
+                  <h2 className="h2" style={{ marginTop: 18 }}>
+                    From the studio shelf.
+                  </h2>
+                </div>
+                <Link href="/shop" className="link-underline">
+                  Shop all
+                </Link>
+              </div>
+            </Reveal>
+            <div className="product-grid" style={{ marginTop: 34 }}>
+              {featured.map((product, index) => (
+                <Reveal key={product.id} delay={(index % 3) * 70}>
+                  <ProductCard product={product} />
+                </Reveal>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* ---------- Studio Notes ---------- */}
       <section className="notes" id="notes">

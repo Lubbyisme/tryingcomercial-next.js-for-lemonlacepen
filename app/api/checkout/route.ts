@@ -1,21 +1,43 @@
 import { NextResponse } from "next/server";
-import { PRODUCTS } from "@/lib/catalog";
+import { listCatalog } from "@/lib/product-repository";
+import { availabilityFor, getDb } from "@/lib/inventory";
 import { FREE_SHIPPING_THRESHOLD, SHIPPING_FLAT } from "@/lib/shop";
-import { availabilityFor, getDb, skuOf } from "@/lib/inventory";
 import { allowRequest, clientIp } from "@/lib/rate-limit";
+import {
+  TaxServiceError,
+  calculateUsSalesTax,
+  type TaxCalculation,
+} from "@/lib/tax";
+import {
+  formatCents,
+  fromCents,
+  normalizeAddress,
+  normalizeQuantity,
+  resolveItem,
+  shippingCentsFor,
+  toCents,
+  totalCentsFor,
+  validateUsAddress,
+} from "@/lib/checkout-totals";
 
 /**
- * 创建支付订单。
- * 价格全部在服务端依据 lib/catalog.ts 重新计算，前端传来的价格一律不采信。
- * 结账信息先写入 D1 的 orders 表（status = pending），支付成功后在 capture 中标记 paid。
+ * 创建 PayPal Orders v2 支付订单。
+ * 商品、变体、价格、库存、运费和销售税全部由服务端重算，前端金额不采信。
  */
+
+export const dynamic = "force-dynamic";
 
 const PAYPAL_BASE =
   process.env.PAYPAL_ENV === "live"
     ? "https://api-m.paypal.com"
     : "https://api-m.sandbox.paypal.com";
 
-type IncomingItem = { slug?: string; category?: string; qty?: number };
+type IncomingItem = {
+  sku?: string;
+  slug?: string;
+  category?: string;
+  qty?: number | string;
+};
 
 type Customer = {
   email?: string;
@@ -28,6 +50,17 @@ type Customer = {
   country?: string;
 };
 
+type ResolvedLine = {
+  sku: string;
+  slug: string;
+  category: string;
+  name: string;
+  variantLabel: string;
+  price: number;
+  qty: number;
+  taxCode?: string | null;
+};
+
 function makeOrderRef() {
   const date = new Date().toISOString().slice(0, 10).replace(/-/g, "");
   const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
@@ -37,29 +70,23 @@ function makeOrderRef() {
 export async function POST(request: Request) {
   const db = getDb();
 
-  // 同一 IP 10 分钟内最多 6 次建单，防止脚本循环调用耗尽 D1 配额
+  // 同一 IP 10 分钟内最多 6 次建单，防止脚本循环调用耗尽 D1/PayPal 配额。
   if (!(await allowRequest(db, `checkout:${clientIp(request)}`))) {
     return NextResponse.json({ error: "too_many_requests" }, { status: 429 });
   }
 
   let payload: { items?: IncomingItem[]; customer?: Customer } = {};
   try {
-    payload = await request.json();
+    payload = (await request.json()) as {
+      items?: IncomingItem[];
+      customer?: Customer;
+    };
   } catch {
     return NextResponse.json({ error: "bad_request" }, { status: 400 });
   }
 
-  const incoming = Array.isArray(payload.items) ? payload.items : [];
-  const lines = incoming.flatMap((raw) => {
-    const product = PRODUCTS.find(
-      (entry) => entry.slug === raw.slug && entry.category === raw.category
-    );
-    if (!product) return [];
-    const qty = Math.max(1, Math.min(20, Number(raw.qty) || 1));
-    return [{ product, qty }];
-  });
-
-  if (lines.length === 0) {
+  const incoming = Array.isArray(payload.items) ? payload.items.slice(0, 50) : [];
+  if (incoming.length === 0) {
     return NextResponse.json({ error: "empty_cart" }, { status: 400 });
   }
 
@@ -69,105 +96,199 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "invalid_email" }, { status: 400 });
   }
 
-  const subtotal = lines.reduce(
-    (sum, line) => sum + line.product.price * line.qty,
+  const address = normalizeAddress(customer);
+  if (address.isUs) {
+    const addressIssues = validateUsAddress(address);
+    if (addressIssues.missing.length || addressIssues.invalid.length) {
+      return NextResponse.json(
+        {
+          error: "invalid_address",
+          details: addressIssues,
+        },
+        { status: 400 }
+      );
+    }
+  }
+
+  const products = await listCatalog();
+  const merged = new Map<string, ResolvedLine>();
+
+  for (const raw of incoming) {
+    const qty = normalizeQuantity(raw.qty);
+    if (qty === null) {
+      return NextResponse.json(
+        { error: "invalid_quantity", sku: raw.sku ?? "" },
+        { status: 400 }
+      );
+    }
+
+    const resolved = resolveItem(products, {
+      sku: raw.sku,
+      category: raw.category,
+      slug: raw.slug,
+    });
+    if (!resolved) continue;
+
+    const { product, variant } = resolved;
+    const unitPrice =
+      typeof variant.price === "number" && Number.isFinite(variant.price)
+        ? variant.price
+        : product.price;
+
+    const existing = merged.get(variant.sku);
+    if (existing) {
+      existing.qty = Math.min(20, existing.qty + qty);
+    } else {
+      merged.set(variant.sku, {
+        sku: variant.sku,
+        slug: product.slug,
+        category: product.category,
+        name: product.name,
+        variantLabel:
+          variant.label && variant.label !== "Standard" ? variant.label : "",
+        price: unitPrice,
+        qty,
+        taxCode: product.taxCode || null,
+      });
+    }
+  }
+
+  const lines = [...merged.values()];
+  if (lines.length === 0) {
+    return NextResponse.json({ error: "empty_cart" }, { status: 400 });
+  }
+  if (lines.some((line) => line.qty > 20)) {
+    return NextResponse.json({ error: "invalid_quantity" }, { status: 400 });
+  }
+
+  const subtotalCents = lines.reduce(
+    (sum, line) => sum + toCents(line.price) * line.qty,
     0
   );
-  const shipping = subtotal >= FREE_SHIPPING_THRESHOLD ? 0 : SHIPPING_FLAT;
-  const total = subtotal + shipping;
+  const shippingCents = shippingCentsFor(
+    subtotalCents,
+    FREE_SHIPPING_THRESHOLD,
+    SHIPPING_FLAT
+  );
 
-  // 库存校验：可售 = 在库 − 15 分钟内未付款订单占用
+  // 库存校验：可售 = 在库 − 15 分钟内未付款订单占用。
   if (db) {
     try {
-      const skus = lines.map((line) =>
-        skuOf(line.product.category, line.product.slug)
+      const stock = await availabilityFor(
+        db,
+        lines.map((line) => line.sku)
       );
-      const stock = await availabilityFor(db, skus);
       for (const line of lines) {
-        const sku = skuOf(line.product.category, line.product.slug);
-        const row = stock[sku];
+        const row = stock[line.sku];
         if (row && row.available < line.qty) {
           return NextResponse.json(
-            { error: "insufficient_stock", sku, available: row.available },
+            {
+              error: "insufficient_stock",
+              sku: line.sku,
+              available: row.available,
+            },
             { status: 409 }
           );
         }
       }
-    } catch {
-      // 库存读取失败不阻断下单，避免数据库异常导致完全无法收款
+    } catch (error) {
+      // 库存读取异常不阻断支付，但记录错误；capture 仍会按订单扣减。
+      console.error("[checkout] stock check failed", error);
     }
   }
 
-  // 先落库，确保即使支付未接入也能看到完整的结账线索
-  const orderRef = makeOrderRef();
-  if (db) {
-    const columns =
-      "(id, email, first_name, last_name, address, postal, city, state, country, items, subtotal, shipping, total, currency, status)";
-    const values =
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'USD', 'pending')";
-    const bindAll = (statement: ReturnType<typeof db.prepare>) =>
-      statement.bind(
-        orderRef,
-        email,
-        (customer.firstName ?? "").slice(0, 80),
-        (customer.lastName ?? "").slice(0, 80),
-        (customer.address ?? "").slice(0, 200),
-        (customer.postal ?? "").slice(0, 20),
-        (customer.city ?? "").slice(0, 80),
-        (customer.state ?? "").slice(0, 40),
-        (customer.country ?? "").slice(0, 2).toUpperCase(),
-        JSON.stringify(
-          lines.map((line) => ({
-            slug: line.product.slug,
-            category: line.product.category,
-            name: line.product.name,
-            price: line.product.price,
-            qty: line.qty,
-          }))
-        ),
-        subtotal,
-        shipping,
-        total
-      );
-
+  // 美国地址必须通过 TaxJar 计算销售税；缺少 Key/发货地或供应商错误时失败关闭。
+  let tax: TaxCalculation | null = null;
+  let taxCents = 0;
+  if (address.isUs) {
     try {
-      await bindAll(db.prepare(`INSERT INTO orders ${columns} ${values}`)).run();
-    } catch {
-      // 兼容尚未添加 state 列的旧表结构
-      try {
-        await db
-          .prepare(
-            `INSERT INTO orders
-              (id, email, first_name, last_name, address, postal, city, country,
-               items, subtotal, shipping, total, currency, status)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'USD', 'pending')`
-          )
-          .bind(
-            orderRef,
-            email,
-            (customer.firstName ?? "").slice(0, 80),
-            (customer.lastName ?? "").slice(0, 80),
-            (customer.address ?? "").slice(0, 200),
-            (customer.postal ?? "").slice(0, 20),
-            (customer.city ?? "").slice(0, 80),
-            (customer.country ?? "").slice(0, 2).toUpperCase(),
-            JSON.stringify(
-              lines.map((line) => ({
-                slug: line.product.slug,
-                category: line.product.category,
-                name: line.product.name,
-                price: line.product.price,
-                qty: line.qty,
-              }))
-            ),
-            subtotal,
-            shipping,
-            total
-          )
-          .run();
-      } catch {
-        // 订单记录失败不阻断收款流程
+      tax = await calculateUsSalesTax({
+        to: {
+          country: address.country,
+          state: address.state,
+          zip: address.postal,
+          city: address.city,
+          street: address.street,
+        },
+        amount: fromCents(subtotalCents),
+        shipping: fromCents(shippingCents),
+        lines: lines.map((line) => ({
+          id: line.sku,
+          quantity: line.qty,
+          unitPrice: line.price,
+          productTaxCode: line.taxCode,
+        })),
+      });
+      taxCents = toCents(tax.amountToCollect);
+    } catch (error) {
+      if (error instanceof TaxServiceError) {
+        const status = error.code === "tax_not_configured" ? 503 : 502;
+        return NextResponse.json(
+          {
+            error: error.code,
+            message: error.safeMessage,
+            details: error.details,
+          },
+          { status }
+        );
       }
+      console.error("[checkout] tax calculation failed", error);
+      return NextResponse.json(
+        { error: "tax_provider_error" },
+        { status: 502 }
+      );
+    }
+  }
+
+  const totalCents = totalCentsFor(subtotalCents, shippingCents, taxCents);
+  const orderRef = makeOrderRef();
+
+  const orderItemsJson = JSON.stringify(
+    lines.map((line) => ({
+      sku: line.sku,
+      slug: line.slug,
+      category: line.category,
+      variantLabel: line.variantLabel,
+      name: line.name,
+      price: line.price,
+      qty: line.qty,
+      taxCode: line.taxCode ?? null,
+    }))
+  );
+
+  if (db) {
+    try {
+      await db
+        .prepare(
+          `INSERT INTO orders (
+            id, email, first_name, last_name, address, postal, city, state, country,
+            items, subtotal, shipping, tax_amount, tax_rate, tax_jurisdiction,
+            tax_reference, total, currency, status
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'USD', 'pending')`
+        )
+        .bind(
+          orderRef,
+          email,
+          (customer.firstName ?? "").slice(0, 80),
+          (customer.lastName ?? "").slice(0, 80),
+          (customer.address ?? "").slice(0, 200),
+          (customer.postal ?? "").slice(0, 20),
+          (customer.city ?? "").slice(0, 80),
+          address.state.slice(0, 40),
+          address.country.slice(0, 2).toUpperCase(),
+          orderItemsJson,
+          fromCents(subtotalCents),
+          fromCents(shippingCents),
+          fromCents(taxCents),
+          tax?.rate ?? null,
+          tax?.jurisdiction?.label ?? "",
+          tax?.reference ?? "",
+          fromCents(totalCents)
+        )
+        .run();
+    } catch (error) {
+      // 订单记录失败不阻断支付流程；PayPal 下单成功后仍可通过 PayPal 对账。
+      console.error("[checkout] order insert failed", error);
     }
   }
 
@@ -176,7 +297,16 @@ export async function POST(request: Request) {
 
   if (!clientId || !secret) {
     return NextResponse.json(
-      { error: "payment_not_configured", orderRef },
+      {
+        error: "payment_not_configured",
+        orderRef,
+        totals: {
+          subtotal: fromCents(subtotalCents),
+          shipping: fromCents(shippingCents),
+          tax: fromCents(taxCents),
+          total: fromCents(totalCents),
+        },
+      },
       { status: 503 }
     );
   }
@@ -217,20 +347,31 @@ export async function POST(request: Request) {
             description: `Lemonlacepen — ${lines.length} line(s)`,
             amount: {
               currency_code: "USD",
-              value: total.toFixed(2),
+              value: formatCents(totalCents),
               breakdown: {
-                item_total: { currency_code: "USD", value: subtotal.toFixed(2) },
-                shipping: { currency_code: "USD", value: shipping.toFixed(2) },
+                item_total: {
+                  currency_code: "USD",
+                  value: formatCents(subtotalCents),
+                },
+                shipping: {
+                  currency_code: "USD",
+                  value: formatCents(shippingCents),
+                },
+                tax_total: {
+                  currency_code: "USD",
+                  value: formatCents(taxCents),
+                },
               },
             },
             items: lines.map((line) => ({
-              name: line.product.name.slice(0, 127),
+              name: [line.name, line.variantLabel].filter(Boolean).join(" · ").slice(0, 127),
               quantity: String(line.qty),
               unit_amount: {
                 currency_code: "USD",
-                value: line.product.price.toFixed(2),
+                value: line.price.toFixed(2),
               },
               category: "PHYSICAL_GOODS",
+              sku: line.sku.slice(0, 127),
             })),
           },
         ],
@@ -245,6 +386,8 @@ export async function POST(request: Request) {
     });
 
     if (!orderResponse.ok) {
+      const errorText = await orderResponse.text().catch(() => "");
+      console.error("[paypal] create order failed", orderResponse.status, errorText.slice(0, 500));
       return NextResponse.json({ error: "paypal_order_failed" }, { status: 502 });
     }
 
@@ -265,7 +408,7 @@ export async function POST(request: Request) {
           .bind(order.id, orderRef)
           .run();
       } catch {
-        // 忽略：paypal_order_id 仅用于对账
+        // paypal_order_id 仅用于对账
       }
     }
 
@@ -273,9 +416,11 @@ export async function POST(request: Request) {
       approveUrl,
       orderId: order.id,
       orderRef,
-      total,
+      total: fromCents(totalCents),
+      tax: fromCents(taxCents),
     });
-  } catch {
+  } catch (error) {
+    console.error("[paypal] unreachable", error);
     return NextResponse.json({ error: "paypal_unreachable" }, { status: 502 });
   }
 }

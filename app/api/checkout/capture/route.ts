@@ -7,7 +7,12 @@ const PAYPAL_BASE =
     ? "https://api-m.paypal.com"
     : "https://api-m.sandbox.paypal.com";
 
-type OrderItem = { category?: string; slug?: string; qty?: number };
+type OrderItem = {
+  sku?: string;
+  category?: string;
+  slug?: string;
+  qty?: number;
+};
 
 async function markPaid(orderId: string) {
   const db = getDb();
@@ -38,14 +43,17 @@ async function markPaid(orderId: string) {
     }
 
     for (const item of items) {
-      if (!item.category || !item.slug) continue;
+      const sku =
+        item.sku ||
+        (item.category && item.slug ? skuOf(item.category, item.slug) : "");
+      if (!sku) continue;
       const qty = Math.max(1, Math.floor(Number(item.qty) || 1));
       statements.push(
         db
           .prepare(
             "UPDATE inventory SET on_hand = MAX(0, on_hand - ?), updated_at = datetime('now') WHERE sku = ?"
           )
-          .bind(qty, skuOf(item.category, item.slug))
+          .bind(qty, sku)
       );
     }
 

@@ -99,7 +99,7 @@ export default function SiteFooter() {
 
         <div className="site-footer__bottom">
           <span>© 2026 Lemonlacepen</span>
-          <span>Prices in USD · Sales tax calculated at checkout</span>
+          <span>Prices in USD · Tax or import duties may apply based on destination</span>
           <span>Designed in our studio</span>
         </div>
       </div>

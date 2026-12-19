@@ -1,45 +1,111 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
 import Reveal from "@/components/Reveal";
 import ProductCard from "@/components/ProductCard";
-import StickyBuyBar from "@/components/StickyBuyBar";
-import AddToBag from "@/components/cart/AddToBag";
+import ProductDetail from "@/components/product/ProductDetail";
+import { categoryBySlug } from "@/lib/catalog";
 import {
-  PRODUCTS,
-  STATUS_LABEL,
-  categoryBySlug,
-  formatPrice,
-  productBySlug,
-  productsByCategory,
-} from "@/lib/catalog";
+  getProductByPath,
+  listCatalog,
+} from "@/lib/product-repository";
+import {
+  priceBounds,
+  variantPrice,
+  type CatalogProduct,
+} from "@/lib/product-types";
+
+export const dynamic = "force-dynamic";
+
+const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "https://lemonlacepen.com";
 
 type Props = { params: Promise<{ category: string; slug: string }> };
 
-/**
- * 商品详情按请求渲染，确保价格、库存等改动立即生效。
- * 页面很轻（数据全部来自本地 catalog），边缘 60 秒缓存由 middleware 控制。
- */
-export const dynamic = "force-dynamic";
+function availability(product: CatalogProduct, available?: number) {
+  if (product.status === "preorder") return "https://schema.org/PreOrder";
+  if (product.status === "upcoming") return "https://schema.org/OutOfStock";
+  if (typeof available === "number" && available <= 0) {
+    return "https://schema.org/OutOfStock";
+  }
+  return "https://schema.org/InStock";
+}
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { category, slug } = await params;
-  const product = productBySlug(category, slug);
+  const match = await getProductByPath(category, slug);
+  const product = match?.product;
   return {
-    title: product?.name ?? "Shop",
-    description: product?.summary,
+    title: product?.seoTitle || product?.name || "Shop",
+    description: product?.seoDescription || product?.summary,
+    alternates: {
+      canonical: `${SITE_URL}/shop/${product?.category ?? category}/${product?.slug ?? slug}`,
+    },
   };
 }
 
 export default async function ProductPage({ params }: Props) {
   const { category, slug } = await params;
-  const product = productBySlug(category, slug);
-  const parent = categoryBySlug(category);
-  if (!product || !parent) notFound();
+  const match = await getProductByPath(category, slug);
+  if (!match) {
+    const parent = categoryBySlug(category);
+    if (!parent) notFound();
+    notFound();
+  }
 
-  const related = productsByCategory(category)
-    .filter((item) => item.slug !== product.slug)
+  if (match.redirectedFrom) {
+    permanentRedirect(`/shop/${match.product.category}/${match.product.slug}`);
+  }
+
+  const product = match.product;
+  const parent = categoryBySlug(product.category);
+  if (!parent) notFound();
+
+  const categoryProducts = await listCatalog({ category: product.category });
+  const related = categoryProducts
+    .filter((item) => item.id !== product.id)
     .slice(0, 3);
+
+  const bounds = priceBounds(product);
+  const activeVariants = product.variants.filter((variant) => variant.active);
+  const images = product.images.map((image) =>
+    image.url.startsWith("http") ? image.url : `${SITE_URL}${image.url}`
+  );
+
+  const offers =
+    activeVariants.length > 1
+      ? {
+          "@type": "AggregateOffer",
+          priceCurrency: "USD",
+          lowPrice: bounds.min.toFixed(2),
+          highPrice: bounds.max.toFixed(2),
+          offerCount: activeVariants.length,
+          availability: availability(
+            product,
+            activeVariants.every((variant) => (variant.stock?.available ?? 1) <= 0)
+              ? 0
+              : 1
+          ),
+          offers: activeVariants.map((variant) => ({
+            "@type": "Offer",
+            sku: variant.sku,
+            price: variantPrice(product, variant).toFixed(2),
+            priceCurrency: "USD",
+            availability: availability(product, variant.stock?.available),
+            url: `${SITE_URL}/shop/${product.category}/${product.slug}`,
+          })),
+        }
+      : {
+          "@type": "Offer",
+          sku: activeVariants[0]?.sku ?? `${product.category}/${product.slug}`,
+          url: `${SITE_URL}/shop/${product.category}/${product.slug}`,
+          price: product.price.toFixed(2),
+          priceCurrency: "USD",
+          availability: availability(
+            product,
+            activeVariants[0]?.stock?.available
+          ),
+          seller: { "@type": "Organization", name: "Lemonlacepen" },
+        };
 
   return (
     <>
@@ -51,20 +117,17 @@ export default async function ProductPage({ params }: Props) {
             "@type": "Product",
             name: product.name,
             description: product.summary,
-            sku: `${product.category}/${product.slug}`,
+            image: images.length ? images : undefined,
+            sku: activeVariants[0]?.sku ?? `${product.category}/${product.slug}`,
             category: parent.name,
             brand: { "@type": "Brand", name: "Lemonlacepen" },
-            offers: {
-              "@type": "Offer",
-              url: `https://lemonlacepen.com/shop/${product.category}/${product.slug}`,
-              price: product.price,
-              priceCurrency: "USD",
-              availability: "https://schema.org/PreOrder",
-              seller: { "@type": "Organization", name: "Lemonlacepen" },
-            },
+            material: product.materials || undefined,
+            countryOfOrigin: product.countryOfOrigin || undefined,
+            offers,
           }),
         }}
       />
+
       <div className="container" style={{ paddingTop: "clamp(24px, 3vw, 40px)" }}>
         <nav className="crumbs" aria-label="Breadcrumb">
           <Link href="/shop">Shop</Link>
@@ -75,99 +138,11 @@ export default async function ProductPage({ params }: Props) {
         </nav>
       </div>
 
-      <section className="section" style={{ paddingTop: "clamp(16px, 2vw, 28px)" }}>
-        <div className="container pdp">
-          <div className="pdp__gallery">
-            <div className={`art grain ${product.art}`}>
-              <span className="art__tag">{product.tag}</span>
-            </div>
-            <p className="pdp__caption">
-              Studio study · final photography in production
-            </p>
-          </div>
-
-          <div className="pdp__info">
-            <p className="eyebrow">{parent.name}</p>
-            <h1 className="pdp__name">{product.name}</h1>
-            <div className="pdp__meta">
-              <span className="pdp__price">
-                {formatPrice(product.price)}
-              </span>
-              <span className="pdp__status">{STATUS_LABEL[product.status]}</span>
-            </div>
-            <p className="pdp__summary">{product.summary}</p>
-
-            <div className="pdp__actions">
-              {product.checkoutUrl ? (
-                <a
-                  href={product.checkoutUrl}
-                  className="btn btn--solid"
-                  rel="noopener noreferrer"
-                >
-                  Buy now — {formatPrice(product.price)}
-                </a>
-              ) : (
-                <AddToBag
-                  item={{
-                    slug: product.slug,
-                    category: product.category,
-                    name: product.name,
-                    price: product.price,
-                    art: product.art,
-                  }}
-                />
-              )}
-              <Link href="/legal#care" className="link-underline">
-                Care & delivery
-              </Link>
-            </div>
-
-            {product.checkoutUrl ? (
-              <p className="pdp__note">
-                Secure checkout · you will be redirected to our payment provider.
-                Sales tax is calculated at checkout.
-              </p>
-            ) : (
-              <p className="pdp__note">
-                Checkout opens with the first run. Members of Studio Notes get a
-                48-hour window before public release.
-              </p>
-            )}
-
-            <table className="specs">
-              <tbody>
-                {product.specs.map((spec) => (
-                  <tr key={spec.label}>
-                    <th scope="row">{spec.label}</th>
-                    <td>{spec.value}</td>
-                  </tr>
-                ))}
-                <tr>
-                  <th scope="row">Price</th>
-                  <td>USD</td>
-                </tr>
-              </tbody>
-            </table>
-
-            {parent.disclosure && (
-              <div className="disclosure">
-                <h2 className="disclosure__title">What is inside a box</h2>
-                <p>{parent.disclosure}</p>
-              </div>
-            )}
-          </div>
-        </div>
-      </section>
-
-      <section className="section" style={{ paddingTop: 0 }}>
-        <div className="container">
-          <div className="pdp__detail">
-            {product.detail.map((paragraph) => (
-              <p key={paragraph.slice(0, 20)}>{paragraph}</p>
-            ))}
-          </div>
-        </div>
-      </section>
+      <ProductDetail
+        product={product}
+        categoryName={parent.name}
+        disclosure={parent.disclosure}
+      />
 
       {related.length > 0 && (
         <section className="section" style={{ paddingTop: 0 }}>
@@ -177,24 +152,12 @@ export default async function ProductPage({ params }: Props) {
             </Reveal>
             <div className="product-grid" style={{ marginTop: 28 }}>
               {related.map((item) => (
-                <ProductCard key={item.slug} product={item} />
+                <ProductCard key={item.id} product={item} />
               ))}
             </div>
           </div>
         </section>
       )}
-
-      <StickyBuyBar
-        item={{
-          slug: product.slug,
-          category: product.category,
-          name: product.name,
-          price: product.price,
-          art: product.art,
-        }}
-        priceLabel={formatPrice(product.price)}
-        checkoutUrl={product.checkoutUrl}
-      />
     </>
   );
 }

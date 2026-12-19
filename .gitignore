@@ -6,6 +6,7 @@ out
 .DS_Store
 .open-next
 .wrangler
+.wrangler-config
 .dev.vars*
 *.tsbuildinfo
 next-env.d.ts
