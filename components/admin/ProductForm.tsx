@@ -364,14 +364,21 @@ export default function ProductForm({ productId }: { productId?: string }) {
 
     setVariants((prev) => {
       const used = new Set<string>();
+      const unmatchedLegacy = prev.filter(
+        (variant) => Object.keys(variant.options).length === 0
+      );
       return combos.map((options, index) => {
         const signature = optionsSignature(options);
         const label = Object.values(options).join(" / ");
-        const match = prev.find(
-          (variant) =>
-            optionsSignature(variant.options) === signature ||
-            variant.label.toLowerCase() === label.toLowerCase()
-        );
+        const match =
+          prev.find(
+            (variant) =>
+              optionsSignature(variant.options) === signature ||
+              variant.label.toLowerCase() === label.toLowerCase()
+          ) ??
+          // 旧商品的默认 SKU（category/slug）没有规格选项。第一次生成规格矩阵时，
+          // 让第一个组合继承该 SKU，避免旧购物车因默认变体被停用而错配到其他规格。
+          (index === 0 ? unmatchedLegacy[0] : undefined);
         const valuesSlug = Object.values(options).map(slugify).filter(Boolean).join("-");
         let sku = match?.sku ?? "";
         if (!sku) {

@@ -7,7 +7,11 @@ import {
   type CatalogProduct,
   type ProductVariant,
 } from "@/lib/product-types";
-import { FREE_SHIPPING_THRESHOLD, SHIPPING_FLAT } from "@/lib/shop";
+import {
+  FREE_SHIPPING_THRESHOLD,
+  SHIPPING_COUNTRIES,
+  SHIPPING_FLAT,
+} from "@/lib/shop";
 import {
   TaxServiceError,
   calculateUsSalesTax,
@@ -264,6 +268,16 @@ export async function POST(request: Request) {
   const customer: CustomerBody = asObject(body?.customer) ?? {};
   // 未传国家时沿用结账页默认值 US；任何非 US 国家/地区均按 not_applicable 处理。
   const country = normalizeCountry(customer.country) || "US";
+  if (!SHIPPING_COUNTRIES.some((item) => item.code === country)) {
+    return errorResponse(
+      {
+        error: "unsupported_country",
+        message: "Shipping is not available for the selected country.",
+      },
+      400
+    );
+  }
+
   const address = normalizeAddress({ ...customer, country });
 
   if (address.isUs) {

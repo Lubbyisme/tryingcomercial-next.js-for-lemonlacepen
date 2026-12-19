@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 import { listCatalog } from "@/lib/product-repository";
 import { availabilityFor, getDb } from "@/lib/inventory";
-import { FREE_SHIPPING_THRESHOLD, SHIPPING_FLAT } from "@/lib/shop";
+import {
+  FREE_SHIPPING_THRESHOLD,
+  SHIPPING_COUNTRIES,
+  SHIPPING_FLAT,
+} from "@/lib/shop";
 import { allowRequest, clientIp } from "@/lib/rate-limit";
 import {
   TaxServiceError,
@@ -96,7 +100,21 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "invalid_email" }, { status: 400 });
   }
 
-  const address = normalizeAddress(customer);
+  // 缺省国家与结账表单保持一致为 US；绝不能把空国家当成“非美国免税区”。
+  const countryCode = normalizeAddress({
+    country: customer.country || "US",
+  }).country;
+  if (!SHIPPING_COUNTRIES.some((item) => item.code === countryCode)) {
+    return NextResponse.json(
+      {
+        error: "unsupported_country",
+        message: "Shipping is not available for the selected country.",
+      },
+      { status: 400 }
+    );
+  }
+
+  const address = normalizeAddress({ ...customer, country: countryCode });
   if (address.isUs) {
     const addressIssues = validateUsAddress(address);
     if (addressIssues.missing.length || addressIssues.invalid.length) {
@@ -108,6 +126,21 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
+  }
+
+  const missingAddressLines = [
+    !address.street.trim() ? "address" : "",
+    !address.city.trim() ? "city" : "",
+    !address.postal.trim() ? "postal" : "",
+  ].filter(Boolean);
+  if (missingAddressLines.length > 0) {
+    return NextResponse.json(
+      {
+        error: "invalid_address",
+        details: { missing: missingAddressLines, invalid: [] },
+      },
+      { status: 400 }
+    );
   }
 
   const products = await listCatalog();
@@ -192,8 +225,12 @@ export async function POST(request: Request) {
         }
       }
     } catch (error) {
-      // 库存读取异常不阻断支付，但记录错误；capture 仍会按订单扣减。
+      // 库存服务异常时不能盲目放行，否则可能超卖；由客户端稍后重试。
       console.error("[checkout] stock check failed", error);
+      return NextResponse.json(
+        { error: "inventory_unavailable" },
+        { status: 503 }
+      );
     }
   }
 
@@ -287,8 +324,12 @@ export async function POST(request: Request) {
         )
         .run();
     } catch (error) {
-      // 订单记录失败不阻断支付流程；PayPal 下单成功后仍可通过 PayPal 对账。
+      // 无法在自己的订单系统中落库时不能继续创建 PayPal 单，否则可能已收款但无订单/库存记录。
       console.error("[checkout] order insert failed", error);
+      return NextResponse.json(
+        { error: "order_persist_failed" },
+        { status: 503 }
+      );
     }
   }
 
@@ -373,12 +414,29 @@ export async function POST(request: Request) {
               category: "PHYSICAL_GOODS",
               sku: line.sku.slice(0, 127),
             })),
+            shipping: {
+              type: "SHIPPING",
+              name: {
+                full_name:
+                  `${(customer.firstName ?? "").trim()} ${(customer.lastName ?? "").trim()}`
+                    .trim()
+                    .slice(0, 300) || "Customer",
+              },
+              address: {
+                address_line_1: address.street.slice(0, 300),
+                admin_area_2: address.city.slice(0, 120),
+                ...(address.state ? { admin_area_1: address.state.slice(0, 10) } : {}),
+                postal_code: address.postal.slice(0, 60),
+                country_code: address.country,
+              },
+            },
           },
         ],
         application_context: {
           brand_name: "Lemonlacepen",
           user_action: "PAY_NOW",
-          shipping_preference: "GET_FROM_FILE",
+          // 税额按表单地址计算；要求 PayPal 使用同一收货地址，避免买家在 PayPal 改到高税率地区。
+          shipping_preference: "SET_PROVIDED_ADDRESS",
           return_url: `${origin}/checkout/success`,
           cancel_url: `${origin}/checkout`,
         },
@@ -407,8 +465,13 @@ export async function POST(request: Request) {
           .prepare("UPDATE orders SET paypal_order_id = ? WHERE id = ?")
           .bind(order.id, orderRef)
           .run();
-      } catch {
-        // paypal_order_id 仅用于对账
+      } catch (error) {
+        // 绑定失败会导致 capture 无法定位订单和扣库存；不要把 approve 链接交给买家。
+        console.error("[checkout] paypal order binding failed", error);
+        return NextResponse.json(
+          { error: "order_binding_failed" },
+          { status: 503 }
+        );
       }
     }
 
