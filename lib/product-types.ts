@@ -80,11 +80,22 @@ export type PublicCatalogOptions = {
   includeInactiveVariants?: boolean;
 };
 
+function coercePrice(value: unknown, fallback = 0): number {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Number(value.replace(/[^0-9.\-]/g, ""));
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return fallback;
+}
+
 export function variantPrice(product: CatalogProduct, variant?: ProductVariant | null) {
   const override = variant?.price;
-  return typeof override === "number" && Number.isFinite(override)
-    ? override
-    : product.price;
+  if (override !== null && override !== undefined) {
+    const parsed = coercePrice(override, Number.NaN);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return coercePrice(product.price);
 }
 
 export function defaultVariant(product: CatalogProduct) {
@@ -101,15 +112,16 @@ export function priceBounds(product: CatalogProduct) {
     variantPrice(product, variant)
   );
   if (prices.length === 0) {
-    return { min: product.price, max: product.price, hasRange: false };
+    const fallback = coercePrice(product.price);
+    return { min: fallback, max: fallback, hasRange: false };
   }
   const min = Math.min(...prices);
   const max = Math.max(...prices);
   return { min, max, hasRange: Math.abs(max - min) > 0.001 };
 }
 
-export function formatPriceValue(value: number) {
-  return `$${value.toFixed(2)}`;
+export function formatPriceValue(value: number | string | null | undefined) {
+  return `$${coercePrice(value).toFixed(2)}`;
 }
 
 export function priceLabel(product: CatalogProduct) {

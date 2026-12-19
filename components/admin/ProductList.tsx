@@ -2,9 +2,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { CATEGORY_OPTIONS, ADMIN_STATUS_LABEL } from "@/lib/admin-labels";
 import {
-  priceLabel,
+  ADMIN_STATUS_LABEL,
+  CATEGORY_OPTIONS,
+  adminPriceLabel,
+  categoryLabel,
+} from "@/lib/admin-labels";
+import {
   primaryImage,
   type CatalogProduct,
   type ProductStatus,
@@ -210,7 +214,10 @@ export default function ProductList() {
                           </div>
                           <div className="admin-product-text">
                             <strong>{product.name}</strong>
-                            <span>{firstSku}</span>
+                            {/* SKU 是稳定编码，禁止浏览器翻译改写成中文路径。 */}
+                            <span translate="no" className="notranslate">
+                              {firstSku}
+                            </span>
                             {product.variants.length > 1 && (
                               <span className="admin-variant-count">
                                 {product.variants.length} 个 SKU
@@ -221,13 +228,17 @@ export default function ProductList() {
                       </td>
                       <td>
                         <div className="admin-stack">
-                          <span>{product.category}</span>
+                          <span>{categoryLabel(product.category)}</span>
                           {product.collection && (
                             <span className="admin-chip">{product.collection}</span>
                           )}
                         </div>
                       </td>
-                      <td className="admin-nowrap">{priceLabel(product)}</td>
+                      <td className="admin-nowrap">
+                        <span className="notranslate" translate="no">
+                          {adminPriceLabel(product)}
+                        </span>
+                      </td>
                       <td className="admin-nowrap">
                         {typeof product.availableTotal === "number" ? (
                           <>
@@ -286,16 +297,25 @@ export default function ProductList() {
                     </div>
                     <div>
                       <strong>{product.name}</strong>
-                      <span className="admin-muted">{product.variants[0]?.sku}</span>
+                      <span
+                        className="admin-muted notranslate"
+                        translate="no"
+                      >
+                        {product.variants[0]?.sku}
+                      </span>
                     </div>
                   </div>
                   <div className="admin-card-grid">
-                    <span>{priceLabel(product)}</span>
+                    <span className="notranslate" translate="no">
+                      {adminPriceLabel(product)}
+                    </span>
                     <span>
                       可售 {product.availableTotal ?? "—"} / 在库 {product.stockTotal ?? "—"}
                     </span>
-                    <span>{product.category}</span>
-                    {product.collection && <span className="admin-chip">{product.collection}</span>}
+                    <span>{categoryLabel(product.category)}</span>
+                    {product.collection && (
+                      <span className="admin-chip">{product.collection}</span>
+                    )}
                   </div>
                   <div className="admin-card-actions">
                     <select

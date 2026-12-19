@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import type { CatalogProduct } from "@/lib/product-types";
+import { formatAdminMoney } from "@/lib/admin-labels";
 
 type StockRow = {
   sku: string;
@@ -37,9 +38,7 @@ const CONDITION_LABEL: Record<string, string> = {
 };
 
 function money(amount: number, currency: string) {
-  const symbol =
-    currency === "EUR" ? "€" : currency === "USD" ? "$" : `${currency} `;
-  return symbol + Number(amount).toFixed(2);
+  return formatAdminMoney(amount, currency);
 }
 
 export default function OperationsPanels({
@@ -217,9 +216,16 @@ export default function OperationsPanels({
                   return (
                     <tr key={row.sku}>
                       <td>
-                        <strong>{skuLabels.get(row.sku) ?? row.sku}</strong>
+                        <strong className="notranslate" translate="no">
+                          {skuLabels.get(row.sku) ?? row.sku}
+                        </strong>
                         {!skuLabels.has(row.sku) && (
-                          <span className="admin-muted">{row.sku}</span>
+                          <span
+                            className="admin-muted notranslate"
+                            translate="no"
+                          >
+                            {row.sku}
+                          </span>
                         )}
                       </td>
                       <td>
@@ -367,8 +373,12 @@ export default function OperationsPanels({
                 <tbody>
                   {returns.map((row) => (
                     <tr key={row.id}>
-                      <td>{row.order_id}</td>
-                      <td>{row.sku}</td>
+                      <td className="notranslate" translate="no">
+                        {row.order_id}
+                      </td>
+                      <td className="notranslate" translate="no">
+                        {row.sku}
+                      </td>
                       <td>{row.qty}</td>
                       <td>{CONDITION_LABEL[row.condition] ?? row.condition}</td>
                       <td>{row.created_at}</td>
@@ -407,9 +417,13 @@ export default function OperationsPanels({
               <tbody>
                 {orders.map((row) => (
                   <tr key={row.id}>
-                    <td>{row.id}</td>
+                    <td className="notranslate" translate="no">
+                      {row.id}
+                    </td>
                     <td>{row.email}</td>
-                    <td>{money(row.total, row.currency)}</td>
+                    <td className="notranslate" translate="no">
+                      {money(row.total, row.currency)}
+                    </td>
                     <td>
                       <span className={`admin-order-status is-${row.status}`}>
                         {row.status}

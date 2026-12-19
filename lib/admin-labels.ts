@@ -1,4 +1,8 @@
-import type { ProductStatus } from "@/lib/product-types";
+import {
+  priceBounds,
+  type CatalogProduct,
+  type ProductStatus,
+} from "@/lib/product-types";
 
 export const ADMIN_STATUS_LABEL: Record<ProductStatus, string> = {
   draft: "草稿",
@@ -15,6 +19,47 @@ export const CATEGORY_OPTIONS = [
   { value: "accessories", label: "Accessories · 配件" },
   { value: "mystery-box", label: "Mystery Box · 盲盒" },
 ] as const;
+
+/** 列表中使用的短中文分类名；未知分类回退到原始 slug。 */
+export const CATEGORY_SHORT_LABEL: Record<string, string> = {
+  journals: "期刊",
+  inserts: "插入页",
+  decor: "装饰",
+  accessories: "配件",
+  "mystery-box": "盲盒",
+};
+
+export function categoryLabel(slug: string): string {
+  return CATEGORY_SHORT_LABEL[slug] ?? slug;
+}
+
+function normalizeAmount(value: number | string | null | undefined): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim() !== "") {
+    // 兼容历史文本价格（例如误填的 “36.00美元”），只取数字部分。
+    const parsed = Number(value.replace(/[^0-9.\-]/g, ""));
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+/** 后台金额统一显示 US$0.00；调用处应加 translate="no"，避免浏览器翻译改成“美元”。 */
+export function formatAdminMoney(
+  amount: number | string | null | undefined,
+  currency = "USD"
+): string {
+  const numeric = normalizeAmount(amount);
+  const value = numeric === null ? "—" : numeric.toFixed(2);
+  if (currency === "USD") return `US$${value}`;
+  if (currency === "EUR") return `€${value}`;
+  return `${currency} ${value}`;
+}
+
+export function adminPriceLabel(product: CatalogProduct): string {
+  const { min, max, hasRange } = priceBounds(product);
+  if (!hasRange) return formatAdminMoney(min, "USD");
+  return `${formatAdminMoney(min, "USD")} – ${formatAdminMoney(max, "USD")}`;
+}
 
 export const AGE_GRADE_OPTIONS = [
   { value: "general", label: "一般用途 / 13 岁以上" },
