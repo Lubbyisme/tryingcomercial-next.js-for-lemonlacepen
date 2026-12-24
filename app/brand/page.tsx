@@ -38,9 +38,9 @@ const VALUES = [
     text: "When a colour reads wrong we correct it before it ships, not after a season. Nothing is produced in quantities that force us to sell it anyway.",
   },
   {
-    title: "Made in the EU",
-    lead: "Fabric, printing and finishing in small runs.",
-    text: "We follow every step from fabric to finishing, and keep the dispatch windows that make a small brand feel reliable.",
+    title: "Made in China",
+    lead: "Small production runs, checked and packed by hand.",
+    text: "Our products are made in China. The country of origin for each item is also listed on its product page and in its structured product data.",
   },
   {
     title: "No plastic",

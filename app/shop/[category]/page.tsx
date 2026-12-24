@@ -3,7 +3,12 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import Reveal from "@/components/Reveal";
 import ProductCard from "@/components/ProductCard";
-import { CATEGORIES, categoryBySlug } from "@/lib/catalog";
+import {
+  CATEGORIES,
+  categoryBySlug,
+  getMysteryCategorySpec,
+  getMysteryDisclosure,
+} from "@/lib/catalog";
 import { listCatalog } from "@/lib/product-repository";
 
 export const dynamic = "force-dynamic";
@@ -26,6 +31,17 @@ export default async function CategoryPage({ params }: Props) {
 
   const index = CATEGORIES.indexOf(data);
   const items = await listCatalog({ category });
+  const specItems =
+    data.slug === "mystery-box"
+      ? [...getMysteryCategorySpec(items), ...(data.spec ?? [])]
+      : data.spec;
+  const disclosureItems =
+    data.slug === "mystery-box"
+      ? items.flatMap((product) => {
+          const disclosure = getMysteryDisclosure(product);
+          return disclosure ? [{ product, disclosure }] : [];
+        })
+      : [];
 
   return (
     <>
@@ -47,9 +63,9 @@ export default async function CategoryPage({ params }: Props) {
             </div>
             <div>
               <p className="lede">{data.description}</p>
-              {data.spec && (
+              {specItems && specItems.length > 0 && (
                 <ul className="mini-specs">
-                  {data.spec.map((item) => (
+                  {specItems.map((item) => (
                     <li key={item.label}>
                       <span>{item.label}</span>
                       <span>{item.value}</span>
@@ -94,14 +110,16 @@ export default async function CategoryPage({ params }: Props) {
             </p>
           )}
 
-          {data.disclosure && (
-            <Reveal>
+          {disclosureItems.map(({ product, disclosure }) => (
+            <Reveal key={product.id}>
               <div className="disclosure">
-                <h2 className="disclosure__title">What is inside a box</h2>
-                <p>{data.disclosure}</p>
+                <h2 className="disclosure__title">
+                  What is inside: {product.name}
+                </h2>
+                <p>{disclosure}</p>
               </div>
             </Reveal>
-          )}
+          ))}
 
           <Reveal>
             <div className="cat-foot">

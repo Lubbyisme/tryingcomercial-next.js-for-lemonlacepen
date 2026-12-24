@@ -21,6 +21,8 @@
 
 export type ProductStatus = "preorder" | "upcoming";
 
+export type SpecItem = { label: string; value: string };
+
 export type Category = {
   slug: string;
   name: string;
@@ -28,9 +30,7 @@ export type Category = {
   tagline: string;
   description: string;
   art: string;
-  /** 盲盒等特殊分类的合规说明 */
-  disclosure?: string;
-  spec?: { label: string; value: string }[];
+  spec?: SpecItem[];
 };
 
 export type Product = {
@@ -55,7 +55,201 @@ export type Product = {
   checkoutUrl?: string;
 };
 
-export const MYSTERY_DISCLOSURE = `Each box is sealed before dispatch and always contains four pieces: one A5 cover (sample or overrun), one insert set, one decor set and one accessory. Box compositions vary; buying more than one box may result in duplicates. The four compositions are equally likely — no piece is weighted, and there is no cash alternative. Boxes are not a gambling product. Your 14-day right of withdrawal applies to unopened boxes; opened boxes are excluded, as permitted under EU consumer law.`;
+type MysteryDisclosureInput = {
+  category: string;
+  tag?: string | null;
+  specs?: SpecItem[] | null;
+};
+
+type MysteryFacts = {
+  pieceCount: number | null;
+  format: string;
+  contents: string;
+  compositionCount: number | null;
+  compositionsEquallyLikely: boolean;
+};
+
+const MYSTERY_WITHDRAWAL_NOTE =
+  "Boxes are not a gambling product. Your 14-day right of withdrawal applies to unopened boxes; opened boxes are excluded, as permitted under EU consumer law.";
+
+function specValueByLabel(
+  specs: SpecItem[] | null | undefined,
+  label: string
+) {
+  const target = label.toLowerCase();
+  return (
+    specs
+      ?.find((item) => item.label.trim().toLowerCase() === target)
+      ?.value.trim() ?? ""
+  );
+}
+
+function leadingInteger(value: string) {
+  const match = value.match(/\d+/);
+  return match ? Number.parseInt(match[0], 10) : null;
+}
+
+function splitContents(value: string) {
+  return value
+    .split(/\s*(?:·|•|\||;)\s*/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function countContentsPieces(contents: string) {
+  const segments = splitContents(contents);
+  if (segments.length === 0) return null;
+
+  let total = 0;
+  let foundQuantity = false;
+
+  for (const segment of segments) {
+    const match = segment.match(/^(\d+)\s+/);
+    if (match) {
+      foundQuantity = true;
+      total += Number.parseInt(match[1], 10);
+    }
+  }
+
+  if (foundQuantity && total > 0) return total;
+  return segments.length;
+}
+
+function countTaggedPieces(tag?: string | null) {
+  const match = tag?.match(/(\d+)\s*(?:pieces?|items?)\b/i);
+  return match ? Number.parseInt(match[1], 10) : null;
+}
+
+function formatContentsList(contents: string) {
+  const items = splitContents(contents);
+
+  if (items.length === 0) return "";
+  if (items.length === 1) return items[0];
+
+  return `${items.slice(0, -1).join(", ")}, and ${items[items.length - 1]}`;
+}
+
+function ensureSentencePeriod(value: string) {
+  return /[.!?]$/.test(value) ? value : `${value}.`;
+}
+
+function getMysteryFacts(product: MysteryDisclosureInput): MysteryFacts | null {
+  if (product.category !== "mystery-box") return null;
+
+  const specs = product.specs ?? [];
+  const contents = specValueByLabel(specs, "Contents");
+  const compositions = specValueByLabel(specs, "Boxes");
+
+  return {
+    pieceCount:
+      countContentsPieces(contents) ?? countTaggedPieces(product.tag),
+    format: specValueByLabel(specs, "Format"),
+    contents,
+    compositionCount: leadingInteger(compositions),
+    compositionsEquallyLikely: /equally likely/i.test(compositions),
+  };
+}
+
+export function getMysteryDisclosure(
+  product: MysteryDisclosureInput
+): string | null {
+  if (product.category !== "mystery-box") return null;
+
+  const facts = getMysteryFacts(product);
+  if (!facts) return null;
+
+  const contentsList = formatContentsList(facts.contents);
+  const formatPrefix = facts.format ? `${facts.format} ` : "";
+
+  let opening: string;
+  if (contentsList) {
+    opening = `Each ${formatPrefix}box is sealed before dispatch and contains${
+      facts.pieceCount ? ` ${facts.pieceCount} pieces` : ""
+    }: ${contentsList}.`;
+  } else if (facts.pieceCount) {
+    opening = `Each ${formatPrefix}box is sealed before dispatch and contains ${facts.pieceCount} pieces.`;
+  } else {
+    opening = `Each ${formatPrefix}box is sealed before dispatch; its contents are listed in the specifications.`;
+  }
+
+  let compositionNote: string;
+  if (facts.compositionCount && facts.compositionsEquallyLikely) {
+    compositionNote = `The ${facts.compositionCount} compositions are equally likely — no piece is weighted, and there is no cash alternative.`;
+  } else {
+    const boxesSpec = specValueByLabel(product.specs, "Boxes");
+    compositionNote = boxesSpec
+      ? `${ensureSentencePeriod(boxesSpec)} No piece is weighted, and there is no cash alternative.`
+      : "No piece is weighted, and there is no cash alternative.";
+  }
+
+  return [
+    opening,
+    "Box compositions vary; buying more than one box may result in duplicates.",
+    compositionNote,
+    MYSTERY_WITHDRAWAL_NOTE,
+  ].join(" ");
+}
+
+export function getMysteryCategorySpec(
+  products: (MysteryDisclosureInput & { name: string })[]
+): SpecItem[] {
+  const boxes = products
+    .map((product) => ({ product, facts: getMysteryFacts(product) }))
+    .filter(
+      (
+        entry
+      ): entry is {
+        product: MysteryDisclosureInput & { name: string };
+        facts: MysteryFacts;
+      } => entry.facts !== null
+    );
+
+  if (boxes.length === 0) return [];
+
+  const contents = boxes
+    .map(({ product, facts }) => {
+      const name = product.name
+        .replace(/^The\s+/i, "")
+        .replace(/\s+Box$/i, "");
+      const details = [
+        facts.format,
+        facts.pieceCount ? `${facts.pieceCount} pieces` : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+
+      return details ? `${name}: ${details}` : name;
+    })
+    .join(" · ");
+
+  const spec: SpecItem[] = [{ label: "Contents", value: contents }];
+
+  const compositionCounts = new Set(
+    boxes
+      .map(({ facts }) => facts.compositionCount)
+      .filter((count): count is number => count !== null)
+  );
+  const equallyLikely = boxes.every(
+    ({ facts }) => facts.compositionsEquallyLikely
+  );
+
+  if (compositionCounts.size === 1) {
+    const [count] = [...compositionCounts];
+    spec.push({
+      label: "Boxes",
+      value: `${count} compositions${boxes.length > 1 ? " per size" : ""}${
+        equallyLikely ? ", equally likely" : ""
+      }`,
+    });
+  } else if (equallyLikely) {
+    spec.push({
+      label: "Boxes",
+      value: "Equally likely within each box size",
+    });
+  }
+
+  return spec;
+}
 
 export const CATEGORIES: Category[] = [
   {
@@ -113,16 +307,11 @@ export const CATEGORIES: Category[] = [
   {
     slug: "mystery-box",
     name: "Mystery Box",
-    tagline: "One box, four pieces, no choosing",
+    tagline: "Sealed boxes, chosen by size",
     description:
-      "Sealed boxes assembled from atelier overruns, colour trials and one-off samples. Each box contains a cover, an insert set, a decor set and an accessory — different every time, always four pieces.",
+      "Sealed boxes assembled from atelier overruns, colour trials and one-off samples. Piece counts and formats vary by box size; the exact contents and withdrawal terms are listed on each product page.",
     art: "art--box",
-    disclosure: MYSTERY_DISCLOSURE,
-    spec: [
-      { label: "Contents", value: "4 pieces, sealed" },
-      { label: "Boxes", value: "4 compositions, equally likely" },
-      { label: "Value", value: "Always above the box price" },
-    ],
+    spec: [{ label: "Value", value: "Always above the box price" }],
   },
 ];
 

@@ -4,7 +4,7 @@ import { notFound, permanentRedirect } from "next/navigation";
 import Reveal from "@/components/Reveal";
 import ProductCard from "@/components/ProductCard";
 import ProductDetail from "@/components/product/ProductDetail";
-import { categoryBySlug } from "@/lib/catalog";
+import { categoryBySlug, getMysteryDisclosure } from "@/lib/catalog";
 import {
   getProductByPath,
   listCatalog,
@@ -66,6 +66,7 @@ export default async function ProductPage({ params }: Props) {
     .slice(0, 3);
 
   const bounds = priceBounds(product);
+  const disclosure = getMysteryDisclosure(product);
   const activeVariants = product.variants.filter((variant) => variant.active);
   const images = product.images.map((image) =>
     image.url.startsWith("http") ? image.url : `${SITE_URL}${image.url}`
@@ -141,7 +142,7 @@ export default async function ProductPage({ params }: Props) {
       <ProductDetail
         product={product}
         categoryName={parent.name}
-        disclosure={parent.disclosure}
+        disclosure={disclosure ?? undefined}
       />
 
       {related.length > 0 && (
